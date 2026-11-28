@@ -73,7 +73,7 @@ export default async function AnalyticsPage({
           <Stat label="used the terminal" value={`${pct(t.terminalSessions, t.sessions)}%`} hint={`${t.terminalSessions} of ${t.sessions} visits`} />
           <Stat label="clicked a link" value={`${pct(t.clickSessions, t.sessions)}%`} hint={`${t.clickSessions} of ${t.sessions} visits`} />
           <Stat label="found an easter egg" value={`${pct(t.eggSessions, t.sessions)}%`} hint={`${t.eggSessions} of ${t.sessions} visits`} />
-          <Stat label="reached contact" value={`${pct(a.sections.find((s) => s.name === "contact")?.count ?? 0, t.sessions)}%`} hint="scrolled to the bottom" />
+          <Stat label="reached the terminal" value={`${pct(a.sections.find((s) => s.name === "terminal")?.count ?? 0, t.sessions)}%`} hint="scrolled to the bottom" />
         </div>
 
         <Panel title="page views per day">

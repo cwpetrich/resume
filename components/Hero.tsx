@@ -55,10 +55,10 @@ export default function Hero({ profile }: { profile: Profile }) {
           <div className="flex flex-wrap gap-3 pt-3">
             <DownloadResume pdfTitle={`${profile.name} — Résumé`} />
             <a
-              href="#contact"
+              href={`mailto:${profile.email}`}
               className="rounded border border-term-border px-4 py-2 text-sm text-term-fg transition-colors hover:border-term-accent hover:text-term-accent"
             >
-              ./contact.sh
+              ./email-me.sh
             </a>
             <a
               href="#projects"

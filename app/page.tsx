@@ -5,7 +5,6 @@ import Experience from "@/components/Experience";
 import Skills from "@/components/Skills";
 import Projects from "@/components/Projects";
 import Education from "@/components/Education";
-import Contact from "@/components/Contact";
 import InteractiveTerminal from "@/components/InteractiveTerminal";
 import PrintResume from "@/components/PrintResume";
 import Analytics from "@/components/Analytics";
@@ -26,7 +25,7 @@ export default function Home() {
   return (
     <>
       <Analytics />
-      <Nav profile={profile} />
+      <Nav profile={profile} socials={socials} />
 
       <main id="top" className="no-print mx-auto max-w-3xl px-5 pb-20 sm:px-8">
         <Hero profile={profile} />
@@ -52,8 +51,6 @@ export default function Home() {
             <InteractiveTerminal data={publicData} />
           </div>
         </section>
-
-        <Contact profile={profile} socials={socials} />
 
         <footer className="no-print mt-10 border-t border-term-border pt-6 text-xs text-term-dim">
           <p>

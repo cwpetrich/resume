@@ -209,9 +209,6 @@ export const defaultResumeData: ResumeData = {
         "independent products: ABS Butler (open source), Audiobook Co-op (a cross-platform " +
         "self-hosted media client), and Bookdelver (a 3D roguelike mobile game in testing) " +
         "— with AI coding agents like Claude Code as a core part of how I build day to day.",
-      "This very site is a small proof of that: a Next.js app I designed, built, " +
-        "and self-host on my own hardware behind a reverse proxy, deployed with a " +
-        "single script. Poke around — there may be more here than meets the eye.",
     ],
     stats: [
       { label: "years shipping software", value: "10+" },

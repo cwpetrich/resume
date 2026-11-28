@@ -7,7 +7,7 @@
 export const EVENT_TYPES = [
   "pageview", // page load (carries referrer / device)
   "section", // a résumé section scrolled into view (name = section id)
-  "click", // outbound link click (name = hostname, or "email")
+  "click", // outbound link click (name = hostname, "email" or "phone")
   "command", // terminal command run (name = built-in command, or "(unknown)")
   "egg", // easter egg found (name = which one)
   "print", // print / save-as-PDF dialog opened
@@ -22,7 +22,6 @@ export const SECTIONS = [
   "experience",
   "projects",
   "terminal",
-  "contact",
 ] as const;
 
 /**
@@ -106,7 +105,7 @@ export function sanitizeEvent(input: unknown): ClientEvent | null {
     case "egg":
       return name && EGG_SET.has(name) ? { type, name } : null;
     case "click":
-      return name && (name === "email" || HOST_RE.test(name))
+      return name && (name === "email" || name === "phone" || HOST_RE.test(name))
         ? { type, name }
         : null;
     case "print":

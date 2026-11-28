@@ -8,7 +8,7 @@ import { flush, track, trackEvent } from "@/lib/track";
  * Page-level tracking, mounted once on the public page. Records:
  *  - the page view (+ referrer / utm_source)
  *  - which sections scroll into view
- *  - outbound link clicks (hostname only) and email clicks
+ *  - outbound link clicks (hostname only) and email / phone clicks
  *  - print / save-as-PDF
  *  - visible time on page and max scroll depth (sent when the tab is hidden)
  * Renders nothing.
@@ -45,6 +45,7 @@ export default function Analytics() {
       const a = (ev.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!a) return;
       if (a.protocol === "mailto:") return track("click", "email");
+      if (a.protocol === "tel:") return track("click", "phone");
       if (a.host && a.host !== location.host) {
         track("click", a.hostname.replace(/^www\./, "").toLowerCase());
       }
