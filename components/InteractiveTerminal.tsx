@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ResumeData } from "@/lib/data";
 import SnakeGame from "./games/SnakeGame";
 import MatrixRain from "./games/MatrixRain";
+import { track, trackCommand } from "@/lib/track";
 
 /* -------------------------------------------------------------------------- */
 /*  Theme accent presets (RGB triplets matching --accent in globals.css).     */
@@ -96,6 +97,7 @@ export default function InteractiveTerminal({ data }: { data: ResumeData }) {
         pos++;
         if (pos === KONAMI.length) {
           pos = 0;
+          track("egg", "konami");
           print([
             "",
             `<span class="text-term-accent">★ KONAMI CODE ACCEPTED ★</span>`,
@@ -191,6 +193,7 @@ export default function InteractiveTerminal({ data }: { data: ResumeData }) {
           setTimeout(() => window.print(), 250);
           return ["opening print dialog — save as PDF…"];
         case "theme":
+          track("egg", "theme");
           return [setAccent(arg.toLowerCase() || "green")];
         case "banner":
           return [`<span class="text-term-accent">${BANNER.replace(/</g, "&lt;")}</span>`];
@@ -208,14 +211,17 @@ export default function InteractiveTerminal({ data }: { data: ResumeData }) {
 
         /* --------------------------- easter eggs -------------------------- */
         case "snake":
+          track("egg", "snake");
           setGame("snake");
           return ["launching snake… (Esc to quit)"];
         case "matrix":
+          track("egg", "matrix");
           setGame("matrix");
           return ["wake up, Neo…"];
         case "guess": {
           const secret = Math.floor(Math.random() * 100) + 1;
           guessRef.current = { secret, tries: 0 };
+          track("egg", "guess-start");
           setMode("guess");
           return [
             "I'm thinking of a number between 1 and 100.",
@@ -223,11 +229,13 @@ export default function InteractiveTerminal({ data }: { data: ResumeData }) {
           ];
         }
         case "sudo":
+          track("egg", "sudo");
           return [
             `<span class="text-red-400">${profile.username} is not in the sudoers file. This incident will be reported.</span> 🚓`,
           ];
         case "rm":
           if (arg.includes("-rf") || arg.includes("/")) {
+            track("egg", "rm-rf");
             return [
               "<span class='text-red-400'>nice try.</span> this résumé is immutable. 🛡️",
             ];
@@ -235,12 +243,14 @@ export default function InteractiveTerminal({ data }: { data: ResumeData }) {
           return [`rm: missing operand`];
         case "vim":
         case "vi":
+          track("egg", "vim");
           return ["you're trapped in vim forever now. (just kidding — :q)"];
         case "exit":
         case "logout":
           return ["there is no escape. you're hired. 😄"];
         case "coffee":
         case "☕":
+          track("egg", "coffee");
           return [
             "      ( (",
             "       ) )",
@@ -279,6 +289,7 @@ export default function InteractiveTerminal({ data }: { data: ResumeData }) {
     const { secret, tries } = guessRef.current;
     if (n === secret) {
       setMode("shell");
+      track("egg", "guess-win");
       return [
         `<span class="text-term-accent">correct!</span> got it in ${tries} ${tries === 1 ? "try" : "tries"}. 🎉`,
       ];
@@ -302,6 +313,7 @@ export default function InteractiveTerminal({ data }: { data: ResumeData }) {
       print(runGuess(raw));
       return;
     }
+    trackCommand(raw);
     const out = runShell(raw);
     if (out === "CLEAR") {
       setLines([]);

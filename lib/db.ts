@@ -81,6 +81,31 @@ CREATE TABLE IF NOT EXISTS tailored_resumes (
   experience      TEXT NOT NULL, -- JSON Job[]
   model           TEXT NOT NULL
 );
+
+-- Visitor analytics (see lib/analytics.ts). No cookies, no raw IPs: "visitor"
+-- is a hash of IP + UA with a salt that rotates daily and is then deleted.
+CREATE TABLE IF NOT EXISTS events (
+  id      INTEGER PRIMARY KEY AUTOINCREMENT,
+  ts      INTEGER NOT NULL,  -- unix ms
+  visitor TEXT NOT NULL,
+  session TEXT NOT NULL,     -- random per page load, generated in the browser
+  type    TEXT NOT NULL,
+  name    TEXT,
+  value   INTEGER,
+  value2  INTEGER,
+  path    TEXT,
+  ref     TEXT,
+  device  TEXT,
+  browser TEXT,
+  country TEXT
+);
+CREATE INDEX IF NOT EXISTS events_ts ON events (ts);
+CREATE INDEX IF NOT EXISTS events_type_ts ON events (type, ts);
+CREATE INDEX IF NOT EXISTS events_session ON events (session);
+CREATE TABLE IF NOT EXISTS analytics_salt (
+  day  TEXT PRIMARY KEY,     -- UTC YYYY-MM-DD
+  salt TEXT NOT NULL
+);
 `;
 
 type DB = Database.Database;

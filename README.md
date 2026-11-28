@@ -112,6 +112,31 @@ to keep a fact in the bank for tailoring only, without cluttering the generic
 résumé with niche details. This lets you build a deep fact bank per role (lots
 of highlights across every category) while keeping the default résumé tight.
 
+## Visitor analytics
+
+`/admin/analytics` shows first-party, cookie-free visitor stats over 7 days,
+30 days, 90 days or 1 year: page views, daily unique visitors, where visitors
+came from, time on page and scroll depth, which sections people reached, link
+clicks, résumé PDF saves, terminal commands, easter eggs found, and a per-visit
+log of recent visits.
+
+- **How it works:** `components/Analytics.tsx` and `lib/track.ts` send small
+  beacons to `app/api/track/route.ts`, which validates them against the
+  vocabulary in `lib/analyticsEvents.ts` and writes them to the `events` table
+  (`lib/analytics.ts`).
+- **Privacy:** no cookies or browser storage, and no raw IPs. A visitor is a
+  hash of IP + User-Agent with a random salt that rotates daily, so visitors
+  can't be tracked across days and "unique visitors" is counted per day.
+  Terminal input is stored only as the built-in command name; anything else is
+  stored as `(unknown)`. Events older than about 13 months are pruned.
+- **Filtering:** bots and headless browsers are dropped, and so are your own
+  visits while you're logged in to `/admin`.
+- **Countries** appear only if your reverse proxy or CDN sets a `CF-IPCountry`
+  or `X-Country-Code` header.
+
+To count a link campaign separately, add `?ref=<name>` or `?utm_source=<name>`
+to the URL, for example `https://<your-host>/?ref=job-app`.
+
 ## Data & persistence
 
 Content lives in a SQLite database at `DATABASE_PATH` (default `./data/resume.db`).
@@ -140,7 +165,8 @@ npm run start   # serve the production build on :3000
 npm test
 ```
 
-Covers the job-tailoring reconciliation logic in `lib/tailorPlan.ts` — the
+Covers the analytics event validation (`lib/analyticsEvents.ts`) and the
+job-tailoring reconciliation logic in `lib/tailorPlan.ts` — the
 code that guarantees the LLM can only reorder/select real résumé data and
 never fabricate companies, dates, skills, or highlight text. Uses Node's
 built-in test runner (via `tsx`, no extra framework) since this project has

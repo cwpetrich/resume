@@ -49,6 +49,12 @@ export default async function AdminPage() {
           </div>
           <div className="flex items-center gap-3">
             <Link
+              href="/admin/analytics"
+              className="text-xs text-term-accent hover:underline"
+            >
+              analytics
+            </Link>
+            <Link
               href="/"
               target="_blank"
               className="text-xs text-term-dim hover:text-term-accent"

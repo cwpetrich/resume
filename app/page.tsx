@@ -8,6 +8,7 @@ import Education from "@/components/Education";
 import Contact from "@/components/Contact";
 import InteractiveTerminal from "@/components/InteractiveTerminal";
 import PrintResume from "@/components/PrintResume";
+import Analytics from "@/components/Analytics";
 import { getResumeData } from "@/lib/resume";
 import { toPublicExperience } from "@/lib/data";
 
@@ -24,6 +25,7 @@ export default function Home() {
 
   return (
     <>
+      <Analytics />
       <Nav profile={profile} />
 
       <main id="top" className="no-print mx-auto max-w-3xl px-5 pb-20 sm:px-8">
