@@ -6,9 +6,10 @@ import type { ResumeData, Job, SkillGroup } from "./data";
  * and importable from a plain Node test runner.
  *
  * Safety model: the LLM is only ever allowed to (a) reorder skill groups,
- * (b) reorder jobs, (c) select/reorder which of a job's EXISTING highlight
- * strings to show, and (d) write one tailored summary paragraph from the
- * provided facts. It never gets to write new highlight text, change a
+ * (b) select/reorder which of a job's EXISTING highlight strings to show, and
+ * (c) write one tailored summary paragraph from the provided facts. Jobs
+ * always stay in the master résumé's reverse-chronological order — recruiters
+ * and ATS parsers expect that, and a shuffled history reads as evasive. It never gets to write new highlight text, change a
  * company/role/period/stack, or add skill items — `applyPlan` below
  * reconciles its output against the real data and drops/falls-back anything
  * that doesn't resolve to something that actually exists.
@@ -60,7 +61,7 @@ Return ONLY valid JSON (no markdown fences, no commentary) matching exactly this
 Rules:
 - "summary": 3-5 sentences highlighting the candidate's most relevant recent (last few years first) experience for THIS posting, built only from facts above.
 - "skills_order": the skill-group "label" values above, reordered most-relevant-to-this-posting first. Only use labels that appear above.
-- "roles": include every experience entry above exactly once, reordered most-relevant-first. "company" and "role" must exactly match a pair from the fact sheet.
+- "roles": include every experience entry above exactly once, in the same order as the fact sheet (the résumé always lists jobs newest-first; do not reorder them). "company" and "role" must exactly match a pair from the fact sheet.
 - "highlight_order": the bracketed indices for that job's highlights, reordered/selected to foreground what matters for this posting. You may drop irrelevant indices, but every number must be one that was shown for that job — do not invent new ones or renumber. Each highlight is optionally tagged with a category in parentheses (scope, achievement, metric, challenge, leadership, collaboration) — use that to match what the posting is actually asking for (e.g. favor "leadership" highlights for a posting emphasizing mentorship, "metric" highlights for one emphasizing impact).`;
 }
 
@@ -87,6 +88,22 @@ export function parsePlan(raw: string): LlmPlan {
   return p as LlmPlan;
 }
 
+const jobKey = (company: string, role: string) => `${company}::${role}`;
+
+/**
+ * Sort a saved tailored variant's jobs into the master résumé's order. Used
+ * when rendering records generated before job order was pinned to the master
+ * order. Jobs no longer in the master data keep their relative order at the end.
+ */
+export function sortJobsLikeMaster(master: Job[], jobs: Job[]): Job[] {
+  const rank = new Map(master.map((j, i) => [jobKey(j.company, j.role), i]));
+  const r = (j: Job) => rank.get(jobKey(j.company, j.role)) ?? Infinity;
+  return jobs
+    .map((j, i) => ({ j, i }))
+    .sort((a, b) => r(a.j) - r(b.j) || a.i - b.i)
+    .map(({ j }) => j);
+}
+
 /** Reconcile the model's plan against the real data: reorder/select only. */
 export function applyPlan(
   data: ResumeData,
@@ -110,18 +127,18 @@ export function applyPlan(
     }
   }
 
-  // Experience: reorder existing jobs; select/reorder highlights by validated index only.
-  const jobKey = (company: string, role: string) => `${company}::${role}`;
-  const jobByKey = new Map(data.experience.map((j) => [jobKey(j.company, j.role), j]));
-  const usedKeys = new Set<string>();
-  const experience: Job[] = [];
+  // Experience: always in the master (reverse-chronological) order; the plan
+  // only selects/reorders each job's highlights, by validated index only.
+  const highlightOrder = new Map<string, unknown>();
   for (const r of plan.roles ?? []) {
-    const key = jobKey(r.company, r.role);
-    const job = jobByKey.get(key);
-    if (!job || usedKeys.has(key)) continue;
-    usedKeys.add(key);
-    const validIdx = Array.isArray(r.highlight_order)
-      ? r.highlight_order.filter(
+    const key = jobKey(r?.company, r?.role);
+    if (!highlightOrder.has(key)) highlightOrder.set(key, r?.highlight_order);
+  }
+  // Every real job appears, even one the model dropped or mismatched.
+  const experience: Job[] = data.experience.map((job) => {
+    const order = highlightOrder.get(jobKey(job.company, job.role));
+    const validIdx = Array.isArray(order)
+      ? order.filter(
           (i): i is number =>
             Number.isInteger(i) && i >= 0 && i < job.highlights.length,
         )
@@ -129,16 +146,8 @@ export function applyPlan(
     const dedupedIdx = Array.from(new Set(validIdx));
     const highlights =
       dedupedIdx.length > 0 ? dedupedIdx.map((i) => job.highlights[i]) : job.highlights;
-    experience.push({ ...job, highlights });
-  }
-  // Any job the model dropped or mismatched still has to appear — never lose real history.
-  for (const job of data.experience) {
-    const key = jobKey(job.company, job.role);
-    if (!usedKeys.has(key)) {
-      usedKeys.add(key);
-      experience.push(job);
-    }
-  }
+    return { ...job, highlights };
+  });
 
   const summary = (plan.summary ?? "").trim() || data.profile.tagline;
   return { summary, skills, experience };

@@ -4,6 +4,7 @@ import { getCurrentSession } from "@/lib/auth";
 import { getResumeData, getTailoredResume } from "@/lib/resume";
 import ResumeDocument from "@/components/ResumeDocument";
 import DownloadResume from "@/components/DownloadResume";
+import { sortJobsLikeMaster } from "@/lib/tailorPlan";
 
 export const metadata = { title: "Tailored résumé", robots: { index: false } };
 export const dynamic = "force-dynamic";
@@ -41,14 +42,16 @@ export default async function TailoredResumePage({
         </div>
       </div>
 
-      <div className="mx-auto max-w-3xl px-6 py-8 font-sans text-black">
+      {/* Same .resume-doc typography as the main PDF; padding is screen-only so
+          the printed margins come from @page alone, matching <PrintResume>. */}
+      <div className="resume-doc mx-auto max-w-3xl px-6 py-8 text-black print:p-0">
         <ResumeDocument
           profile={data.profile}
           socials={data.socials}
           education={data.education}
           summary={record.summary}
           skills={record.skills}
-          experience={record.experience}
+          experience={sortJobsLikeMaster(data.experience, record.experience)}
         />
       </div>
 

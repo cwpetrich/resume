@@ -14,13 +14,14 @@ import ResumeDocument from "@/components/ResumeDocument";
  * The actual markup lives in <ResumeDocument>, shared with the admin
  * "tailored résumé" viewer so both render identically.
  *
- * Typography/color for this layout live in the `@media print` block of
- * globals.css (proportional font, single dark-green accent on headings).
+ * Typography/color for this layout live in the `.resume-doc` rules of
+ * globals.css (proportional font, single dark-green accent on headings),
+ * shared with the tailored viewer.
  */
 export default function PrintResume({ data }: { data: ResumeData }) {
   const { profile, socials, experience, skills, education } = data;
   return (
-    <div className="print-only mx-auto max-w-3xl text-black">
+    <div className="print-only resume-doc mx-auto max-w-3xl text-black">
       <ResumeDocument
         profile={profile}
         socials={socials}

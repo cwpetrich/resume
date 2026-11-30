@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyPlan, parsePlan, buildPrompt, type LlmPlan } from "./tailorPlan";
+import {
+  applyPlan,
+  parsePlan,
+  buildPrompt,
+  sortJobsLikeMaster,
+  type LlmPlan,
+} from "./tailorPlan";
 import type { ResumeData } from "./data";
 
 function makeData(): ResumeData {
@@ -188,4 +194,32 @@ test("buildPrompt embeds the job description, highlight text, and categories", (
   assert.ok(prompt.includes("[0] Did D"));
   assert.ok(prompt.includes("[1] (leadership) Did E"));
   assert.ok(prompt.includes("never invent"));
+});
+
+test("applyPlan keeps jobs in master (reverse-chronological) order even if the model reorders them", () => {
+  const data = makeData();
+  const plan: LlmPlan = {
+    summary: "s",
+    skills_order: [],
+    roles: [
+      { company: "Globex", role: "Engineer", highlight_order: [1] },
+      { company: "Acme", role: "Senior Engineer", highlight_order: [2] },
+    ],
+  };
+  const result = applyPlan(data, plan);
+  assert.deepEqual(
+    result.experience.map((j) => j.company),
+    ["Acme", "Globex"],
+  );
+  // Highlight selection still follows the plan, per job.
+  assert.deepEqual(texts(result.experience[0].highlights), ["Did C"]);
+  assert.deepEqual(texts(result.experience[1].highlights), ["Did E"]);
+});
+
+test("sortJobsLikeMaster restores master order and keeps unknown jobs at the end", () => {
+  const data = makeData();
+  const [acme, globex] = data.experience;
+  const gone = { ...acme, company: "Defunct", role: "Intern" };
+  const sorted = sortJobsLikeMaster(data.experience, [gone, globex, acme]);
+  assert.deepEqual(sorted.map((j) => j.company), ["Acme", "Globex", "Defunct"]);
 });

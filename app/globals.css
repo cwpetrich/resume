@@ -97,29 +97,14 @@ body {
     font-size: 10.5pt;
   }
 
-  /* Reveal the print-only clean résumé layout. A proportional face reads far
-     better on paper (and packs more per line) than the site's monospace; the
-     name in the header keeps the mono face as a nod to the terminal theme. */
+  /* Reveal the print-only clean résumé layout (typography: .resume-doc). */
   .print-only {
     display: block !important;
-    font-family: Helvetica, Arial, "Segoe UI", sans-serif;
+  }
+
+  .resume-doc {
     -webkit-print-color-adjust: exact;
     print-color-adjust: exact;
-  }
-
-  /* Comfortable reading line-height — the résumé is allowed to run multiple
-     pages, so we no longer compress leading just to fight for space
-     (Tailwind's text-* utilities set ~1.43 line-height by default). */
-  .print-only,
-  .print-only * {
-    line-height: 1.35;
-  }
-
-  /* Single restrained accent: the site's phosphor green, darkened for paper
-     legibility and grayscale photocopies. Body text stays black. */
-  .print-only h1,
-  .print-only h2 {
-    color: #166534;
   }
 
   a {
@@ -135,6 +120,30 @@ body {
   .print-keep-next {
     break-after: avoid;
   }
+}
+
+/* Résumé document typography — shared by the main PDF (<PrintResume>) and the
+   admin tailored-résumé viewer, so both look identical on screen and on paper.
+   A proportional face reads far better on paper (and packs more per line) than
+   the site's monospace; the name in the header keeps the mono face as a nod to
+   the terminal theme. */
+.resume-doc {
+  font-family: Helvetica, Arial, "Segoe UI", sans-serif;
+}
+
+/* Comfortable reading line-height — the résumé is allowed to run multiple
+   pages, so we don't compress leading just to fight for space (Tailwind's
+   text-* utilities set ~1.43 line-height by default). */
+.resume-doc,
+.resume-doc * {
+  line-height: 1.35;
+}
+
+/* Single restrained accent: the site's phosphor green, darkened for paper
+   legibility and grayscale photocopies. Body text stays black. */
+.resume-doc h1,
+.resume-doc h2 {
+  color: #166534;
 }
 
 /* The clean print résumé is hidden on screen, shown only when printing. */
