@@ -67,8 +67,8 @@ AUTH_SECRET=<generated>
 # DATABASE_PATH=/var/lib/resume/resume.db
 # required for the "tailor résumé to a job" admin tool
 # ANTHROPIC_API_KEY=sk-ant-...
-# optional — defaults to claude-sonnet-4-5
-# TAILOR_MODEL=claude-sonnet-4-5
+# optional — defaults to claude-sonnet-5-5
+# TAILOR_MODEL=claude-sonnet-5-5
 ```
 
 **2. Restart the app.** Then visit `/admin`, log in, and edit away.

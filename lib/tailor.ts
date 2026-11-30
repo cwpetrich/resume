@@ -14,7 +14,7 @@ import { buildPrompt, parsePlan, applyPlan } from "./tailorPlan";
  * run in a plain test process.
  */
 
-const MODEL = process.env.TAILOR_MODEL || "claude-sonnet-4-5";
+const MODEL = process.env.TAILOR_MODEL || "claude-sonnet-5-5";
 
 export interface TailoredResult {
   summary: string;
@@ -40,7 +40,11 @@ async function callClaude(prompt: string): Promise<string> {
     },
     body: JSON.stringify({
       model: MODEL,
-      max_tokens: 4096,
+      // Sonnet 5.5 thinks adaptively by default; thinking tokens count
+      // against max_tokens, so leave headroom. Medium effort is plenty for
+      // picking/reordering existing résumé content.
+      max_tokens: 16000,
+      output_config: { effort: "medium" },
       messages: [{ role: "user", content: prompt }],
     }),
   });
@@ -52,7 +56,14 @@ async function callClaude(prompt: string): Promise<string> {
 
   const json = (await res.json()) as {
     content?: { type: string; text?: string }[];
+    stop_reason?: string;
   };
+  if (json.stop_reason === "refusal") {
+    throw new Error("Anthropic declined to generate a response for this posting.");
+  }
+  if (json.stop_reason === "max_tokens") {
+    throw new Error("Anthropic response was cut off (max_tokens reached).");
+  }
   const text = json.content?.find((b) => b.type === "text")?.text;
   if (!text) throw new Error("Anthropic response had no text content.");
   return text;
