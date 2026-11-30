@@ -1,0 +1,438 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useState, useTransition } from "react";
+import type {
+  Profile,
+  SocialLink,
+  SchoolEntry,
+  Job,
+  Highlight,
+  SkillGroup,
+} from "@/lib/data";
+import type { TailoredResumeEdit } from "@/lib/resume";
+import { updateTailoredResumeAction } from "@/app/admin/actions";
+import ResumeDocument from "@/components/ResumeDocument";
+import DownloadResume from "@/components/DownloadResume";
+import { TextInput, TextArea, StringList, ListEditor, inputCls } from "./ui";
+
+/**
+ * Viewer + editor for one saved tailored résumé (/admin/tailored/[id]).
+ *
+ * View mode is the printable document. Edit mode puts a form next to a live
+ * preview so every change is visible before saving. Edits are free-form: the
+ * no-fabrication guarantee applies to what the LLM generates, not to what the
+ * owner writes by hand. Header (name/contact) and education are always read
+ * from the master résumé, so they aren't editable here.
+ */
+export default function TailoredResumeEditor({
+  id,
+  initial,
+  masterExperience,
+  profile,
+  socials,
+  education,
+  jobDescription,
+  meta,
+}: {
+  id: string;
+  initial: TailoredResumeEdit;
+  /** The full master job list, used to offer highlights the model left out. */
+  masterExperience: Job[];
+  profile: Profile;
+  socials: SocialLink[];
+  education: SchoolEntry[];
+  jobDescription: string;
+  meta: { createdAt: string; model: string; editedAt?: string };
+}) {
+  const [saved, setSaved] = useState(initial);
+  const [draft, setDraft] = useState(initial);
+  const [editing, setEditing] = useState(false);
+  const [editedAt, setEditedAt] = useState(meta.editedAt);
+  const [status, setStatus] = useState<null | "ok" | string>(null);
+  const [pending, start] = useTransition();
+
+  const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
+  const patch = (p: Partial<TailoredResumeEdit>) => {
+    setStatus(null);
+    setDraft((d) => ({ ...d, ...p }));
+  };
+
+  const save = useCallback(() => {
+    setStatus(null);
+    start(async () => {
+      const res = await updateTailoredResumeAction(id, draft);
+      if (res.ok) {
+        setSaved(draft);
+        setEditedAt(new Date().toISOString());
+        setStatus("ok");
+      } else {
+        setStatus(res.error || "save failed");
+      }
+    });
+  }, [id, draft]);
+
+  const discard = () => {
+    if (dirty && !confirm("Discard your unsaved changes?")) return;
+    setDraft(saved);
+    setStatus(null);
+    setEditing(false);
+  };
+
+  // Don't lose work: warn on tab close / reload, and save on Ctrl/Cmd-S.
+  useEffect(() => {
+    if (!editing) return;
+    const beforeUnload = (e: BeforeUnloadEvent) => {
+      if (dirty) e.preventDefault();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === "s") {
+        e.preventDefault();
+        if (dirty && !pending) save();
+      }
+    };
+    window.addEventListener("beforeunload", beforeUnload);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("beforeunload", beforeUnload);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [editing, dirty, pending, save]);
+
+  const doc = (
+    <ResumeDocument
+      profile={profile}
+      socials={socials}
+      education={education}
+      summary={draft.summary}
+      skills={draft.skills}
+      experience={draft.experience}
+    />
+  );
+
+  const btn =
+    "rounded border px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-50";
+  const primary = `${btn} border-term-accent bg-term-accent/10 text-term-accent hover:bg-term-accent/20`;
+  const secondary = `${btn} border-term-border text-term-dim hover:text-term-fg`;
+
+  return (
+    <div className="min-h-screen bg-white">
+      <div className="no-print sticky top-0 z-10 border-b border-term-border bg-term-bg px-5 py-3">
+        <div
+          className={
+            "mx-auto flex items-center justify-between gap-4 " +
+            (editing ? "max-w-7xl" : "max-w-3xl")
+          }
+        >
+          <div className="min-w-0 flex-1">
+            <Link
+              href="/admin#tailor"
+              className="text-xs text-term-dim hover:text-term-accent"
+              onClick={(e) => {
+                if (dirty && !confirm("Leave without saving your changes?")) {
+                  e.preventDefault();
+                }
+              }}
+            >
+              ← back to admin
+            </Link>
+            {editing ? (
+              <input
+                value={draft.label}
+                onChange={(e) => patch({ label: e.target.value })}
+                placeholder="label (e.g. company — role)"
+                aria-label="label"
+                className={inputCls + " mt-0.5 max-w-md py-1 font-semibold"}
+              />
+            ) : (
+              <p className="truncate text-sm font-semibold text-term-fg">
+                {saved.label}
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-3">
+            {status === "ok" && !dirty && (
+              <span className="text-xs text-term-accent">✓ saved</span>
+            )}
+            {status && status !== "ok" && (
+              <span className="max-w-xs truncate text-xs text-red-400" title={status}>
+                {status}
+              </span>
+            )}
+            {editing ? (
+              dirty ? (
+                <>
+                  <button type="button" onClick={discard} className={secondary}>
+                    discard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={save}
+                    disabled={pending}
+                    className={primary}
+                  >
+                    {pending ? "saving…" : "save"}
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatus(null);
+                    setEditing(false);
+                  }}
+                  className={primary}
+                >
+                  done
+                </button>
+              )
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setEditing(true)}
+                  className={secondary}
+                >
+                  ✎ edit
+                </button>
+                <DownloadResume
+                  pdfTitle={`${profile.name} — ${saved.label} — Résumé`}
+                />
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {editing ? (
+        <div className="mx-auto grid max-w-7xl gap-6 px-5 py-6 lg:grid-cols-2">
+          <div className="no-print space-y-6 rounded-lg border border-term-border bg-term-bg p-5">
+            <p className="text-xs text-term-dim">
+              Changes apply only to this tailored version. Header and education
+              always come from your main résumé. Ctrl/⌘-S saves.
+            </p>
+            <TextArea
+              label="summary"
+              value={draft.summary}
+              onChange={(summary) => patch({ summary })}
+              rows={5}
+            />
+            <EditorSection title="Skills">
+              <ListEditor<SkillGroup>
+                items={draft.skills}
+                onChange={(skills) => patch({ skills })}
+                blank={() => ({ label: "", items: [] })}
+                addLabel="add group"
+                titleOf={(g) => g.label}
+                render={(g, update) => (
+                  <>
+                    <TextInput
+                      label="group label"
+                      value={g.label}
+                      onChange={(v) => update({ label: v })}
+                    />
+                    <StringList
+                      label="items"
+                      values={g.items}
+                      onChange={(items) => update({ items })}
+                      placeholder="React"
+                    />
+                  </>
+                )}
+              />
+            </EditorSection>
+            <EditorSection title="Experience">
+              <ListEditor<Job>
+                items={draft.experience}
+                onChange={(experience) => patch({ experience })}
+                blank={() => ({
+                  company: "",
+                  role: "",
+                  period: "",
+                  location: "",
+                  summary: "",
+                  highlights: [],
+                  stack: [],
+                })}
+                addLabel="add job"
+                titleOf={(jb) => [jb.role, jb.company].filter(Boolean).join(" @ ")}
+                render={(jb, update) => (
+                  <>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <TextInput label="role" value={jb.role} onChange={(v) => update({ role: v })} />
+                      <TextInput label="company" value={jb.company} onChange={(v) => update({ company: v })} />
+                      <TextInput label="period" value={jb.period} onChange={(v) => update({ period: v })} />
+                      <TextInput label="location" value={jb.location} onChange={(v) => update({ location: v })} />
+                    </div>
+                    <TextArea
+                      label="summary"
+                      value={jb.summary}
+                      onChange={(v) => update({ summary: v })}
+                      rows={2}
+                    />
+                    <HighlightsEditor
+                      values={jb.highlights}
+                      onChange={(highlights) => update({ highlights })}
+                      master={
+                        masterExperience.find(
+                          (m) => m.company === jb.company && m.role === jb.role,
+                        )?.highlights ?? []
+                      }
+                    />
+                  </>
+                )}
+              />
+            </EditorSection>
+          </div>
+
+          {/* Live preview, kept in view while scrolling the form. */}
+          <div className="lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:self-start lg:overflow-y-auto">
+            <span className="no-print mb-2 block text-xs uppercase tracking-wide text-gray-500">
+              preview{dirty ? " — unsaved" : ""}
+            </span>
+            <div className="resume-doc rounded border border-gray-200 p-6 text-black shadow-sm print:border-0 print:p-0 print:shadow-none">
+              {doc}
+            </div>
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* Same .resume-doc typography as the main PDF; padding is screen-only
+              so the printed margins come from @page alone, matching <PrintResume>. */}
+          <div className="resume-doc mx-auto max-w-3xl px-6 py-8 text-black print:p-0">
+            {doc}
+          </div>
+
+          <div className="no-print mx-auto max-w-3xl border-t border-term-border px-6 py-6">
+            <p className="mb-4 text-xs text-gray-500">
+              Generated {new Date(meta.createdAt).toLocaleString()}
+              {meta.model ? ` by ${meta.model}` : ""}
+              {editedAt ? ` · edited ${new Date(editedAt).toLocaleString()}` : ""}
+            </p>
+            <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-term-dim">
+              Job description this was tailored to
+            </h2>
+            <pre className="whitespace-pre-wrap rounded border border-term-border bg-term-panel p-4 text-xs text-term-fg">
+              {jobDescription}
+            </pre>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+function EditorSection({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section>
+      <h2 className="mb-3 border-b border-term-border pb-1 text-xs font-bold uppercase tracking-wide text-term-fg">
+        {title}
+      </h2>
+      {children}
+    </section>
+  );
+}
+
+/**
+ * Bullets for one job in a tailored variant: edit, reorder, remove, write a
+ * new one, or bring back one of the master résumé's highlights for this job
+ * that the model left out.
+ */
+function HighlightsEditor({
+  values,
+  onChange,
+  master,
+}: {
+  values: Highlight[];
+  onChange: (v: Highlight[]) => void;
+  master: Highlight[];
+}) {
+  const set = (i: number, text: string) =>
+    onChange(values.map((h, j) => (j === i ? { ...h, text } : h)));
+  const move = (i: number, dir: -1 | 1) => {
+    const j = i + dir;
+    if (j < 0 || j >= values.length) return;
+    const next = [...values];
+    [next[i], next[j]] = [next[j], next[i]];
+    onChange(next);
+  };
+  const used = new Set(values.map((h) => h.text));
+  const unused = master.filter((h) => !used.has(h.text));
+  const small =
+    "rounded border border-term-border px-2 py-0.5 text-xs text-term-dim disabled:opacity-30";
+
+  return (
+    <div>
+      <span className="mb-1 block text-xs text-term-dim">highlights</span>
+      <div className="space-y-2">
+        {values.map((h, i) => (
+          <div key={i} className="flex gap-2">
+            <textarea
+              value={h.text}
+              rows={2}
+              onChange={(e) => set(i, e.target.value)}
+              className={inputCls + " resize-y"}
+            />
+            <div className="flex shrink-0 flex-col gap-1 self-start">
+              <div className="flex gap-1">
+                <button
+                  type="button"
+                  onClick={() => move(i, -1)}
+                  disabled={i === 0}
+                  className={small + " hover:text-term-accent"}
+                  aria-label="move up"
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  onClick={() => move(i, 1)}
+                  disabled={i === values.length - 1}
+                  className={small + " hover:text-term-accent"}
+                  aria-label="move down"
+                >
+                  ↓
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => onChange(values.filter((_, j) => j !== i))}
+                className={small + " hover:border-red-400 hover:text-red-400"}
+                aria-label="remove"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button
+          type="button"
+          onClick={() => onChange([...values, { text: "" }])}
+          className="rounded border border-dashed border-term-border px-2 py-1 text-xs text-term-accent hover:border-term-accent"
+        >
+          + new highlight
+        </button>
+        {unused.length > 0 && (
+          <select
+            value=""
+            onChange={(e) => {
+              const h = unused[Number(e.target.value)];
+              if (h) onChange([...values, h]);
+            }}
+            className="max-w-full rounded border border-dashed border-term-border bg-black/30 px-2 py-1 text-xs text-term-accent outline-none focus:border-term-accent sm:max-w-sm"
+            aria-label="add a highlight from your main résumé"
+          >
+            <option value="">+ from main résumé ({unused.length} not shown)…</option>
+            {unused.map((h, i) => (
+              <option key={i} value={i}>
+                {h.text.length > 90 ? h.text.slice(0, 90) + "…" : h.text}
+              </option>
+            ))}
+          </select>
+        )}
+      </div>
+    </div>
+  );
+}

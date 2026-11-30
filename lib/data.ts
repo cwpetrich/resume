@@ -165,11 +165,19 @@ export interface TailoredResumeRecord {
   jobDescription: string;
   /** LLM-written summary tailored to the posting, from real profile/experience facts only. */
   summary: string;
-  /** Existing skill groups, reordered by relevance — items are never altered. */
+  /**
+   * Skill groups, reordered by relevance. As generated, items are never
+   * altered; after a manual edit (see `editedAt`) they're whatever the admin wrote.
+   */
   skills: SkillGroup[];
-  /** Existing jobs, reordered by relevance, with highlights selected/reordered — never rewritten text. */
+  /**
+   * Jobs in reverse-chronological order with highlights selected/reordered.
+   * As generated, text is never rewritten; after a manual edit it's the admin's.
+   */
   experience: Job[];
   model: string;
+  /** Set when the admin has hand-edited this variant after generation. */
+  editedAt?: string;
 }
 
 /** The full assembled shape the UI consumes. */

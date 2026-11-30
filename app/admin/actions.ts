@@ -13,7 +13,9 @@ import {
   saveEducation,
   getResumeData,
   saveTailoredResume,
+  updateTailoredResume,
   deleteTailoredResume,
+  type TailoredResumeEdit,
 } from "@/lib/resume";
 import { generateTailoredResume } from "@/lib/tailor";
 import type {
@@ -150,6 +152,41 @@ export async function generateTailoredResumeAction(
     });
     revalidate();
     return { ok: true, id };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/** Save a hand edit (label, summary, skills, experience) of a tailored variant. */
+export async function updateTailoredResumeAction(
+  id: string,
+  edit: TailoredResumeEdit,
+): Promise<SaveResult> {
+  try {
+    await guard();
+    const clean: TailoredResumeEdit = {
+      label: edit.label.trim() || "Untitled",
+      summary: edit.summary.trim(),
+      skills: edit.skills
+        .map((g) => ({
+          label: g.label.trim(),
+          items: g.items.map((i) => i.trim()).filter(Boolean),
+        }))
+        .filter((g) => g.label || g.items.length),
+      experience: edit.experience.map((jb) => ({
+        ...jb,
+        highlights: jb.highlights
+          .map((h) => ({ ...h, text: h.text.trim() }))
+          .filter((h) => h.text),
+        stack: jb.stack.map((s) => s.trim()).filter(Boolean),
+      })),
+    };
+    if (!updateTailoredResume(id, clean)) {
+      return { ok: false, error: "That tailored résumé no longer exists." };
+    }
+    revalidate();
+    revalidatePath(`/admin/tailored/${id}`);
+    return { ok: true };
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }

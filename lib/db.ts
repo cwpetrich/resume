@@ -118,8 +118,22 @@ function createConnection(): DB {
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   db.exec(SCHEMA);
+  migrate(db);
   seedIfEmpty(db);
   return db;
+}
+
+/** Additive column migrations for databases created before the column existed. */
+function migrate(db: DB) {
+  const cols = (table: string) =>
+    new Set(
+      (db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).map(
+        (c) => c.name,
+      ),
+    );
+  if (!cols("tailored_resumes").has("edited_at")) {
+    db.exec("ALTER TABLE tailored_resumes ADD COLUMN edited_at TEXT");
+  }
 }
 
 /** Populate the DB from defaultResumeData the first time it's created. */

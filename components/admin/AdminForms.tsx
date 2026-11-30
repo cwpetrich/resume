@@ -499,6 +499,7 @@ export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
                 <p className="text-xs text-term-dim">
                   {new Date(t.createdAt).toLocaleString()}
                   {t.model ? ` · ${t.model}` : ""}
+                  {t.editedAt ? " · edited" : ""}
                 </p>
               </div>
               <button

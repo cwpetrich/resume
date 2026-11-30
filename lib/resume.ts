@@ -228,13 +228,38 @@ export function saveTailoredResume(r: TailoredResumeRecord) {
 
 export type TailoredResumeSummary = Pick<
   TailoredResumeRecord,
-  "id" | "createdAt" | "label" | "model"
+  "id" | "createdAt" | "label" | "model" | "editedAt"
 >;
+
+export type TailoredResumeEdit = Pick<
+  TailoredResumeRecord,
+  "label" | "summary" | "skills" | "experience"
+>;
+
+/** Save a hand edit of a tailored variant. Returns false if it no longer exists. */
+export function updateTailoredResume(id: string, e: TailoredResumeEdit): boolean {
+  const res = getDb()
+    .prepare(
+      `UPDATE tailored_resumes
+         SET label = @label, summary = @summary, skills = @skills,
+             experience = @experience, edited_at = @editedAt
+       WHERE id = @id`,
+    )
+    .run({
+      id,
+      label: e.label,
+      summary: e.summary,
+      skills: JSON.stringify(e.skills),
+      experience: JSON.stringify(e.experience),
+      editedAt: new Date().toISOString(),
+    });
+  return res.changes > 0;
+}
 
 export function listTailoredResumes(): TailoredResumeSummary[] {
   const rows = getDb()
     .prepare(
-      "SELECT id, created_at, label, model FROM tailored_resumes ORDER BY created_at DESC",
+      "SELECT id, created_at, label, model, edited_at FROM tailored_resumes ORDER BY created_at DESC",
     )
     .all() as Record<string, string>[];
   return rows.map((r) => ({
@@ -242,6 +267,7 @@ export function listTailoredResumes(): TailoredResumeSummary[] {
     createdAt: r.created_at,
     label: r.label,
     model: r.model,
+    editedAt: r.edited_at ?? undefined,
   }));
 }
 
@@ -263,6 +289,7 @@ export function getTailoredResume(id: string): TailoredResumeRecord | null {
     skills: j<SkillGroup[]>(r.skills),
     experience,
     model: r.model,
+    editedAt: r.edited_at ?? undefined,
   };
 }
 
