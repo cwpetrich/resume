@@ -40,6 +40,8 @@ export default async function TailoredResumePage({
       socials={data.socials}
       education={data.education}
       jobDescription={record.jobDescription}
+      clarifications={record.clarifications}
+      report={record.report}
       meta={{
         createdAt: record.createdAt,
         model: record.model,

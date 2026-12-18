@@ -12,6 +12,7 @@ import type {
   SchoolEntry,
   TailoredResumeRecord,
 } from "./data";
+import type { Clarification, TailoringReport } from "./tailorPlan";
 
 const j = <T>(s: string): T => JSON.parse(s) as T;
 
@@ -216,14 +217,21 @@ export function saveEducation(entries: SchoolEntry[]) {
 export function saveTailoredResume(r: TailoredResumeRecord) {
   getDb()
     .prepare(
-      `INSERT INTO tailored_resumes (id, created_at, label, job_description, summary, skills, experience, cover_letter, model)
-       VALUES (@id, @createdAt, @label, @jobDescription, @summary, @skills, @experience, @coverLetter, @model)`,
+      `INSERT INTO tailored_resumes (id, created_at, label, job_description, summary, skills, experience, cover_letter, model, clarifications, report)
+       VALUES (@id, @createdAt, @label, @jobDescription, @summary, @skills, @experience, @coverLetter, @model, @clarifications, @report)`,
     )
     .run({
-      ...r,
+      id: r.id,
+      createdAt: r.createdAt,
+      label: r.label,
+      jobDescription: r.jobDescription,
+      summary: r.summary,
+      model: r.model,
       skills: JSON.stringify(r.skills),
       experience: JSON.stringify(r.experience),
       coverLetter: r.coverLetter ?? "",
+      clarifications: r.clarifications ? JSON.stringify(r.clarifications) : null,
+      report: r.report ? JSON.stringify(r.report) : null,
     });
 }
 
@@ -303,6 +311,8 @@ export function getTailoredResume(id: string): TailoredResumeRecord | null {
     coverLetter: r.cover_letter ?? "",
     model: r.model,
     editedAt: r.edited_at ?? undefined,
+    clarifications: r.clarifications ? j<Clarification[]>(r.clarifications) : undefined,
+    report: r.report ? j<TailoringReport>(r.report) : undefined,
   };
 }
 

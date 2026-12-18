@@ -140,6 +140,12 @@ function migrate(db: DB) {
       "ALTER TABLE tailored_resumes ADD COLUMN cover_letter TEXT NOT NULL DEFAULT ''",
     );
   }
+  if (!cols("tailored_resumes").has("clarifications")) {
+    db.exec("ALTER TABLE tailored_resumes ADD COLUMN clarifications TEXT"); // JSON Clarification[]
+  }
+  if (!cols("tailored_resumes").has("report")) {
+    db.exec("ALTER TABLE tailored_resumes ADD COLUMN report TEXT"); // JSON TailoringReport
+  }
 }
 
 /** Populate the DB from defaultResumeData the first time it's created. */

@@ -19,9 +19,11 @@ import {
   saveSkillsAction,
   saveProjectsAction,
   saveEducationAction,
+  analyzeJobPostingAction,
   generateTailoredResumeAction,
   deleteTailoredResumeAction,
 } from "@/app/admin/actions";
+import type { Clarification, Requirement } from "@/lib/tailorPlan";
 import type { TailoredResumeSummary } from "@/lib/resume";
 import { TextInput, TextArea, StringList, ListEditor, SectionCard, inputCls } from "./ui";
 
@@ -413,16 +415,47 @@ export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
   const [includeCoverLetter, setIncludeCoverLetter] = useState(true);
   const [saved, setSaved] = useState<TailoredResumeSummary[]>(initial);
   const [pending, start] = useTransition();
+  const [busy, setBusy] = useState<null | "analyze" | "generate">(null);
   const [error, setError] = useState<string | null>(null);
+  // Set once the posting has been analyzed: the clarifying-questions stage.
+  const [requirements, setRequirements] = useState<Requirement[] | null>(null);
+  const [questions, setQuestions] = useState<Clarification[]>([]);
+  const [bank, setBank] = useState<Set<string>>(new Set());
+
+  const reset = () => {
+    setRequirements(null);
+    setQuestions([]);
+    setBank(new Set());
+    setError(null);
+  };
+
+  const analyze = () => {
+    setError(null);
+    setBusy("analyze");
+    start(async () => {
+      const res = await analyzeJobPostingAction(jobDescription);
+      setBusy(null);
+      if (!res.ok) {
+        setError(res.error || "analysis failed");
+        return;
+      }
+      setRequirements(res.requirements ?? []);
+      setQuestions(res.clarifications ?? []);
+    });
+  };
 
   const generate = () => {
     setError(null);
+    setBusy("generate");
     start(async () => {
       const res = await generateTailoredResumeAction(
         jobDescription,
         label,
+        questions,
+        Array.from(bank),
         includeCoverLetter,
       );
+      setBusy(null);
       if (!res.ok || !res.id) {
         setError(res.error || "generation failed");
         return;
@@ -439,6 +472,7 @@ export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
       ]);
       setJobDescription("");
       setLabel("");
+      reset();
       if (res.coverLetterError) {
         setError(
           `Résumé saved, but the cover letter failed: ${res.coverLetterError}`,
@@ -454,6 +488,27 @@ export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
     });
   };
 
+  const answerQ = (id: string, answer: string) =>
+    setQuestions((qs) => qs.map((q) => (q.id === id ? { ...q, answer } : q)));
+  const toggleBank = (id: string, on: boolean) =>
+    setBank((b) => {
+      const next = new Set(b);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+
+  const answeredCount = questions.filter((q) => q.answer.trim()).length;
+  const primaryBtn =
+    "rounded border border-term-accent bg-term-accent/10 px-4 py-1.5 text-sm font-semibold text-term-accent transition-colors hover:bg-term-accent/20 disabled:opacity-50";
+  const secondaryBtn =
+    "rounded border border-term-border px-4 py-1.5 text-sm text-term-dim transition-colors hover:text-term-fg disabled:opacity-50";
+  const coverageCls: Record<Requirement["coverage"], string> = {
+    strong: "border-green-500/50 text-green-400",
+    partial: "border-yellow-500/50 text-yellow-400",
+    none: "border-red-500/50 text-red-400",
+  };
+
   return (
     <section
       id="tailor"
@@ -462,47 +517,140 @@ export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
       <div className="mb-4">
         <h2 className="text-sm font-bold text-term-fg">Tailor résumé to a job</h2>
         <p className="text-xs text-term-dim">
-          Paste a job posting. An LLM reorders your real skills and experience
-          and selects which highlights to foreground for this posting — it
-          never invents facts. You can also generate a matching cover letter
-          from the same posting. Each result is saved below.
+          Paste a job posting. First the posting is analyzed against your résumé
+          and you&apos;re asked a few questions where it needs more detail.
+          Then your bullets are reworded toward the posting using only your
+          résumé and your answers. A fact check reverts any bullet that adds a
+          number or tool you didn&apos;t provide. You can also generate a matching
+          cover letter from the same posting. Each result is saved below.
         </p>
       </div>
-      <div className="space-y-4">
-        <TextInput
-          label="label (e.g. company — role)"
-          value={label}
-          onChange={setLabel}
-        />
-        <TextArea
-          label="job description"
-          value={jobDescription}
-          onChange={setJobDescription}
-          rows={8}
-        />
-        <label className="flex items-center gap-2 text-xs text-term-dim">
-          <input
-            type="checkbox"
-            checked={includeCoverLetter}
-            onChange={(e) => setIncludeCoverLetter(e.target.checked)}
-            className="accent-term-accent"
+
+      {requirements === null ? (
+        <div className="space-y-4">
+          <TextInput
+            label="label (e.g. company — role)"
+            value={label}
+            onChange={setLabel}
           />
-          also write a cover letter for this posting
-        </label>
-        {error && <p className="text-xs text-red-400">{error}</p>}
-        <button
-          type="button"
-          onClick={generate}
-          disabled={pending || !jobDescription.trim()}
-          className="rounded border border-term-accent bg-term-accent/10 px-4 py-1.5 text-sm font-semibold text-term-accent transition-colors hover:bg-term-accent/20 disabled:opacity-50"
-        >
-          {pending
-            ? "working…"
-            : includeCoverLetter
-              ? "generate tailored résumé + cover letter"
-              : "generate tailored résumé"}
-        </button>
-      </div>
+          <TextArea
+            label="job description"
+            value={jobDescription}
+            onChange={setJobDescription}
+            rows={8}
+          />
+          <label className="flex items-center gap-2 text-xs text-term-dim">
+            <input
+              type="checkbox"
+              checked={includeCoverLetter}
+              onChange={(e) => setIncludeCoverLetter(e.target.checked)}
+              className="accent-term-accent"
+            />
+            also write a cover letter for this posting
+          </label>
+          {error && <p className="text-xs text-red-400">{error}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={analyze}
+              disabled={pending || !jobDescription.trim()}
+              className={primaryBtn}
+            >
+              {busy === "analyze" ? "analyzing…" : "analyze posting →"}
+            </button>
+            <button
+              type="button"
+              onClick={generate}
+              disabled={pending || !jobDescription.trim()}
+              className={secondaryBtn}
+              title="Generate straight away, without clarifying questions"
+            >
+              {busy === "generate" ? "generating…" : "skip questions & generate"}
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="space-y-5">
+          <div>
+            <span className="mb-2 block text-xs text-term-dim">
+              what {label.trim() || "this posting"} asks for · how your résumé covers it
+            </span>
+            <ul className="space-y-1.5">
+              {requirements.map((r) => (
+                <li key={r.id} className="flex items-start gap-2 text-sm">
+                  <span
+                    className={
+                      "mt-0.5 shrink-0 rounded border px-1.5 text-[10px] uppercase " +
+                      coverageCls[r.coverage]
+                    }
+                  >
+                    {r.coverage}
+                  </span>
+                  <span className="text-term-fg">
+                    {r.text}
+                    {r.importance === "preferred" && (
+                      <span className="text-term-dim"> (preferred)</span>
+                    )}
+                    {r.evidence && (
+                      <span className="block text-xs text-term-dim">{r.evidence}</span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="space-y-4 border-t border-term-border pt-4">
+            <span className="block text-xs text-term-dim">
+              {questions.length
+                ? "questions — answer what applies, leave the rest blank. \"No\" is a perfectly good answer; it just keeps the résumé from implying otherwise."
+                : "no questions — your résumé already covers this posting's requirements."}
+            </span>
+            {questions.map((q, i) => (
+              <div key={q.id} className="space-y-1.5">
+                <p className="text-sm text-term-fg">
+                  <span className="text-term-dim">{i + 1}.</span> {q.question}
+                </p>
+                <p className="text-xs text-term-dim">
+                  {q.company ? `${q.role} @ ${q.company}` : "general"}
+                  {q.requirement ? ` · re: ${q.requirement}` : ""}
+                </p>
+                <textarea
+                  value={q.answer}
+                  rows={2}
+                  placeholder="your answer — be specific (what, where, scale, results), or leave blank to skip"
+                  onChange={(e) => answerQ(q.id, e.target.value)}
+                  className={inputCls + " resize-y"}
+                />
+                {q.company && (
+                  <label className="flex items-center gap-1.5 text-xs text-term-dim">
+                    <input
+                      type="checkbox"
+                      checked={bank.has(q.id)}
+                      disabled={!q.answer.trim()}
+                      onChange={(e) => toggleBank(q.id, e.target.checked)}
+                    />
+                    also save a cleaned-up version to the {q.company} fact bank (tailoring-only,
+                    not on the generic résumé)
+                  </label>
+                )}
+              </div>
+            ))}
+          </div>
+
+          {error && <p className="text-xs text-red-400">{error}</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" onClick={generate} disabled={pending} className={primaryBtn}>
+              {busy === "generate"
+                ? "generating…"
+                : `generate tailored résumé${includeCoverLetter ? " + cover letter" : ""}${questions.length ? ` (${answeredCount}/${questions.length} answered)` : ""}`}
+            </button>
+            <button type="button" onClick={reset} disabled={pending} className={secondaryBtn}>
+              ← edit posting
+            </button>
+          </div>
+        </div>
+      )}
 
       {saved.length > 0 && (
         <div className="mt-6 space-y-2 border-t border-term-border pt-4">

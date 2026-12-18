@@ -1,13 +1,29 @@
 import "server-only";
 import type { ResumeData, Job, SkillGroup } from "./data";
-import { buildPrompt, parsePlan, applyPlan } from "./tailorPlan";
-import { buildCoverLetterPrompt, parseCoverLetter } from "./coverLetterPlan";
+import {
+  ANALYSIS_SCHEMA,
+  PLAN_SCHEMA,
+  buildAnalysisPrompt,
+  buildPrompt,
+  parseAnalysis,
+  parsePlan,
+  applyPlan,
+  type AnswerFact,
+  type Clarification,
+  type JobAnalysis,
+  type TailoringReport,
+} from "./tailorPlan";
+import {
+  COVER_LETTER_SCHEMA,
+  buildCoverLetterPrompt,
+  parseCoverLetter,
+} from "./coverLetterPlan";
 
 /**
- * Job-application tailoring: given a job posting, ask an LLM to pick and
- * reorder from the candidate's REAL résumé data so the most relevant recent
- * experience and skills surface first — without ever inventing facts.
- * The same posting can also produce a cover letter, written from those facts.
+ * Job-application tailoring: analyze a posting and ask the candidate
+ * clarifying questions, then reword the REAL résumé toward the posting using
+ * only the résumé and the candidate's answers. The same posting can also
+ * produce a cover letter, written from those facts.
  *
  * The prompt-building and plan-reconciliation logic (the part that actually
  * guarantees no fabrication) lives in ./tailorPlan, which has no secrets or
@@ -23,10 +39,13 @@ export interface TailoredResult {
   summary: string;
   skills: SkillGroup[];
   experience: Job[];
+  report: TailoringReport;
+  /** Cleaned-up, fact-checked versions of job-specific answers, for the fact bank. */
+  answerFacts: AnswerFact[];
   model: string;
 }
 
-async function callClaude(prompt: string): Promise<string> {
+async function callClaude(prompt: string, schema: object): Promise<string> {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) {
     throw new Error(
@@ -44,10 +63,14 @@ async function callClaude(prompt: string): Promise<string> {
     body: JSON.stringify({
       model: MODEL,
       // Sonnet 5.5 thinks adaptively by default; thinking tokens count
-      // against max_tokens, so leave headroom. Medium effort is plenty for
-      // picking/reordering existing résumé content.
+      // against max_tokens, so leave headroom.
       max_tokens: 16000,
-      output_config: { effort: "medium" },
+      output_config: {
+        effort: "medium",
+        // Structured outputs: the response is guaranteed to parse against
+        // the schema. applyPlan still validates every value against real data.
+        format: { type: "json_schema", schema },
+      },
       messages: [{ role: "user", content: prompt }],
     }),
   });
@@ -72,14 +95,24 @@ async function callClaude(prompt: string): Promise<string> {
   return text;
 }
 
+/** Step 1: requirements, coverage, and clarifying questions. */
+export async function analyzeJobPosting(
+  data: ResumeData,
+  jobDescription: string,
+): Promise<JobAnalysis> {
+  const raw = await callClaude(buildAnalysisPrompt(data, jobDescription), ANALYSIS_SCHEMA);
+  return parseAnalysis(raw, data);
+}
+
+/** Step 2: the tailored résumé, using the candidate's answers as extra facts. */
 export async function generateTailoredResume(
   data: ResumeData,
   jobDescription: string,
+  clarifications: Clarification[] = [],
 ): Promise<TailoredResult> {
-  const prompt = buildPrompt(data, jobDescription);
-  const raw = await callClaude(prompt);
+  const raw = await callClaude(buildPrompt(data, jobDescription, clarifications), PLAN_SCHEMA);
   const plan = parsePlan(raw);
-  const resolved = applyPlan(data, plan);
+  const resolved = applyPlan(data, plan, clarifications);
   return { ...resolved, model: MODEL };
 }
 
@@ -94,7 +127,7 @@ export async function generateCoverLetter(
   jobDescription: string,
 ): Promise<CoverLetterResult> {
   const prompt = buildCoverLetterPrompt(data, jobDescription);
-  const raw = await callClaude(prompt);
+  const raw = await callClaude(prompt, COVER_LETTER_SCHEMA);
   const plan = parseCoverLetter(raw);
   return { coverLetter: plan.letter, model: MODEL };
 }

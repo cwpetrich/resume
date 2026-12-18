@@ -17,6 +17,16 @@ export interface CoverLetterPlan {
   letter: string;
 }
 
+/** Structured-outputs schema for the cover letter response. */
+export const COVER_LETTER_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["letter"],
+  properties: {
+    letter: { type: "string" },
+  },
+} as const;
+
 export function buildCoverLetterPrompt(
   data: ResumeData,
   jobDescription: string,

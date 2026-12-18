@@ -19,7 +19,16 @@ import {
   getTailoredResume,
   type TailoredResumeEdit,
 } from "@/lib/resume";
-import { generateTailoredResume, generateCoverLetter } from "@/lib/tailor";
+import {
+  analyzeJobPosting,
+  generateTailoredResume,
+  generateCoverLetter,
+} from "@/lib/tailor";
+import {
+  toClarifications,
+  type Clarification,
+  type Requirement,
+} from "@/lib/tailorPlan";
 import type {
   Profile,
   SocialLink,
@@ -127,6 +136,31 @@ export async function logoutAction() {
 /*  Job-application tailoring                                                 */
 /* -------------------------------------------------------------------------- */
 
+export interface AnalyzeResult {
+  ok: boolean;
+  requirements?: Requirement[];
+  clarifications?: Clarification[];
+  error?: string;
+}
+
+/** Step 1: what the posting needs, how well the résumé covers it, and questions. */
+export async function analyzeJobPostingAction(jobDescription: string): Promise<AnalyzeResult> {
+  try {
+    await guard();
+    if (!jobDescription.trim()) {
+      return { ok: false, error: "Paste the job description first." };
+    }
+    const analysis = await analyzeJobPosting(getResumeData(), jobDescription);
+    return {
+      ok: true,
+      requirements: analysis.requirements,
+      clarifications: toClarifications(analysis),
+    };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
 export interface GenerateTailoredResult {
   ok: boolean;
   id?: string;
@@ -136,9 +170,16 @@ export interface GenerateTailoredResult {
   hasCoverLetter?: boolean;
 }
 
+/**
+ * Step 2: generate and save the tailored résumé. `saveToBank` lists the ids of
+ * answered, job-specific clarifications to also keep as fact-bank highlights
+ * on that job (not shown on the generic résumé) so future postings can use them.
+ */
 export async function generateTailoredResumeAction(
   jobDescription: string,
   label: string,
+  clarifications: Clarification[] = [],
+  saveToBank: string[] = [],
   includeCoverLetter = true,
 ): Promise<GenerateTailoredResult> {
   try {
@@ -147,8 +188,9 @@ export async function generateTailoredResumeAction(
       return { ok: false, error: "Paste the job description first." };
     }
     const data = getResumeData();
+    const qa = clarifications.map((c) => ({ ...c, answer: (c.answer ?? "").trim() }));
     const [resumeSettled, letterSettled] = await Promise.allSettled([
-      generateTailoredResume(data, jobDescription),
+      generateTailoredResume(data, jobDescription, qa),
       includeCoverLetter
         ? generateCoverLetter(data, jobDescription)
         : Promise.resolve(null),
@@ -156,7 +198,7 @@ export async function generateTailoredResumeAction(
     if (resumeSettled.status === "rejected") {
       throw resumeSettled.reason;
     }
-    const result = resumeSettled.value;
+    const { answerFacts, ...result } = resumeSettled.value;
     let coverLetter = "";
     let coverLetterError: string | undefined;
     if (includeCoverLetter) {
@@ -166,6 +208,30 @@ export async function generateTailoredResumeAction(
         coverLetterError = (letterSettled.reason as Error).message;
       }
     }
+
+    // Fact bank: save the cleaned-up version of each answer you ticked. If an
+    // answer couldn't be cleaned up without changing its facts (or says you
+    // lack the experience), nothing is saved for it.
+    const wanted = answerFacts.filter((f) => saveToBank.includes(f.answerId));
+    const banked: { company: string; role: string; text: string }[] = [];
+    const jobs = data.experience.map((jb) => {
+      const add = wanted
+        .filter((f) => f.company === jb.company && f.role === jb.role)
+        .map((f) => f.highlight)
+        .filter((h) => !jb.highlights.some((x) => x.text === h.text));
+      add.forEach((h) => banked.push({ company: jb.company, role: jb.role, text: h.text }));
+      return add.length ? { ...jb, highlights: [...jb.highlights, ...add] } : jb;
+    });
+    const skipped = saveToBank.filter(
+      (qid) => qa.some((c) => c.id === qid && c.answer) && !wanted.some((f) => f.answerId === qid),
+    );
+    if (skipped.length) {
+      result.report.warnings.push(
+        `${skipped.length} answer(s) you asked to save weren't added to the fact bank (no usable fact to save). Add them by hand in Experience if they belong there.`,
+      );
+    }
+    if (banked.length) result.report.banked = banked;
+
     const id = randomUUID();
     saveTailoredResume({
       id,
@@ -173,8 +239,11 @@ export async function generateTailoredResumeAction(
       label: label.trim() || "Untitled",
       jobDescription,
       coverLetter,
+      clarifications: qa,
       ...result,
     });
+    if (banked.length) saveExperience(jobs);
+
     revalidate();
     return {
       ok: true,

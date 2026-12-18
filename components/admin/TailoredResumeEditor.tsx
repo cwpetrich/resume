@@ -11,6 +11,7 @@ import type {
   SkillGroup,
 } from "@/lib/data";
 import type { TailoredResumeEdit } from "@/lib/resume";
+import type { Clarification, TailoringReport } from "@/lib/tailorPlan";
 import {
   updateTailoredResumeAction,
   generateCoverLetterAction,
@@ -40,6 +41,8 @@ export default function TailoredResumeEditor({
   socials,
   education,
   jobDescription,
+  clarifications,
+  report,
   meta,
 }: {
   id: string;
@@ -50,6 +53,8 @@ export default function TailoredResumeEditor({
   socials: SocialLink[];
   education: SchoolEntry[];
   jobDescription: string;
+  clarifications?: Clarification[];
+  report?: TailoringReport;
   meta: { createdAt: string; model: string; editedAt?: string };
 }) {
   const [saved, setSaved] = useState(initial);
@@ -467,6 +472,8 @@ export default function TailoredResumeEditor({
             model={meta.model}
             editedAt={editedAt}
             jobDescription={jobDescription}
+            report={report}
+            clarifications={clarifications}
           />
         </>
       )}
@@ -504,11 +511,15 @@ function JobDescriptionFooter({
   model,
   editedAt,
   jobDescription,
+  report,
+  clarifications,
 }: {
   createdAt: string;
   model: string;
   editedAt?: string;
   jobDescription: string;
+  report?: TailoringReport;
+  clarifications?: Clarification[];
 }) {
   return (
     <div className="no-print mx-auto max-w-3xl border-t border-term-border px-6 py-6">
@@ -517,12 +528,123 @@ function JobDescriptionFooter({
         {model ? ` by ${model}` : ""}
         {editedAt ? ` · edited ${new Date(editedAt).toLocaleString()}` : ""}
       </p>
+      <TailoringReportView report={report} clarifications={clarifications} />
       <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-term-dim">
         Job description this was tailored to
       </h2>
       <pre className="whitespace-pre-wrap rounded border border-term-border bg-term-panel p-4 text-xs text-term-fg">
         {jobDescription}
       </pre>
+    </div>
+  );
+}
+
+const STATUS_CLS: Record<TailoringReport["coverage"][number]["status"], string> = {
+  covered: "border-green-600/50 text-green-700",
+  partial: "border-yellow-600/50 text-yellow-700",
+  gap: "border-red-600/50 text-red-700",
+};
+
+/** What this version covers, what you were asked, and what the fact check reverted. */
+function TailoringReportView({
+  report,
+  clarifications,
+}: {
+  report?: TailoringReport;
+  clarifications?: Clarification[];
+}) {
+  const answered = (clarifications ?? []).filter((c) => c.answer.trim());
+  if (!report && !answered.length) return null;
+  const h2 = "mb-2 text-xs font-bold uppercase tracking-wide text-term-dim";
+  return (
+    <div className="mb-6 space-y-6">
+      {report?.warnings.length ? (
+        <div className="rounded border border-yellow-600/50 bg-yellow-50 p-3 text-xs text-yellow-800">
+          {report.warnings.map((w, i) => (
+            <p key={i}>⚠ {w}</p>
+          ))}
+        </div>
+      ) : null}
+
+      {report?.coverage.length ? (
+        <section>
+          <h2 className={h2}>Requirement coverage</h2>
+          <ul className="space-y-1.5">
+            {report.coverage.map((c, i) => (
+              <li key={i} className="flex items-start gap-2 text-sm text-gray-800">
+                <span
+                  className={
+                    "mt-0.5 shrink-0 rounded border px-1.5 text-[10px] uppercase " +
+                    STATUS_CLS[c.status]
+                  }
+                >
+                  {c.status}
+                </span>
+                <span>
+                  {c.requirement}
+                  {c.note && <span className="block text-xs text-gray-500">{c.note}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {answered.length ? (
+        <section>
+          <h2 className={h2}>Your answers used</h2>
+          <dl className="space-y-2 text-sm">
+            {answered.map((c) => (
+              <div key={c.id}>
+                <dt className="text-gray-500">{c.question}</dt>
+                <dd className="text-gray-800">{c.answer}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      ) : null}
+
+      {report?.banked?.length ? (
+        <section>
+          <h2 className={h2}>Saved to your fact bank</h2>
+          <p className="mb-2 text-xs text-gray-500">
+            Cleaned-up versions of your answers, added to Experience as tailoring-only
+            highlights. Edit them there if anything reads wrong.
+          </p>
+          <ul className="space-y-1 text-sm text-gray-800">
+            {report.banked.map((b, i) => (
+              <li key={i}>
+                <span className="text-xs text-gray-500">
+                  {b.role} @ {b.company}:
+                </span>{" "}
+                {b.text}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
+      {report?.reverted.length ? (
+        <section>
+          <h2 className={h2}>Reverted by the fact check</h2>
+          <p className="mb-2 text-xs text-gray-500">
+            These rewrites added something not found in your résumé or answers, so the
+            original wording was used. If a claim is true, add it to your experience (or
+            answer it next time) — or edit this version by hand.
+          </p>
+          <ul className="space-y-2 text-sm">
+            {report.reverted.map((r, i) => (
+              <li key={i} className="rounded border border-gray-200 p-2">
+                <p className="text-xs text-gray-500">
+                  {r.role} @ {r.company} · {r.reason}
+                </p>
+                <p className="text-gray-500 line-through">{r.attempted}</p>
+                <p className="text-gray-800">{r.kept ?? "(dropped)"}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
     </div>
   );
 }

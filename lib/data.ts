@@ -12,6 +12,8 @@
  * ============================================================================
  */
 
+import type { Clarification, TailoringReport } from "./tailorPlan";
+
 export interface Profile {
   name: string;
   /** Lowercase handle used as the shell username (e.g. conrad@petrich.dev). */
@@ -50,8 +52,8 @@ export interface Job {
  * A single granular fact about a role, tagged with what kind of fact it is.
  * The category is purely metadata for the job-tailoring tool (lib/tailorPlan.ts)
  * to match against what a job posting is asking for — it's never shown
- * differently in the public résumé, and the LLM only ever selects/reorders
- * existing highlights, never writes new ones.
+ * differently in the public résumé. The tailoring LLM may reword a highlight
+ * for one posting, but a code check holds it to the original's facts.
  */
 export interface Highlight {
   text: string;
@@ -166,13 +168,15 @@ export interface TailoredResumeRecord {
   /** LLM-written summary tailored to the posting, from real profile/experience facts only. */
   summary: string;
   /**
-   * Skill groups, reordered by relevance. As generated, items are never
-   * altered; after a manual edit (see `editedAt`) they're whatever the admin wrote.
+   * Skill groups and items, reordered by relevance. As generated, items are
+   * the real ones plus any an answer explicitly confirmed; after a manual
+   * edit (see `editedAt`) they're whatever the admin wrote.
    */
   skills: SkillGroup[];
   /**
-   * Jobs in reverse-chronological order with highlights selected/reordered.
-   * As generated, text is never rewritten; after a manual edit it's the admin's.
+   * Jobs in reverse-chronological order with highlights selected, reordered,
+   * and reworded. As generated, every bullet traces to a master highlight or a
+   * clarification answer (see lib/tailorPlan.ts); after a manual edit it's the admin's.
    */
   experience: Job[];
   /**
@@ -183,6 +187,10 @@ export interface TailoredResumeRecord {
   model: string;
   /** Set when the admin has hand-edited this variant after generation. */
   editedAt?: string;
+  /** Clarifying questions asked before generation, with the admin's answers. */
+  clarifications?: Clarification[];
+  /** Requirement coverage, bullets the fact check reverted, and warnings. */
+  report?: TailoringReport;
 }
 
 /** The full assembled shape the UI consumes. */
