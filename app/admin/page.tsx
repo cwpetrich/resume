@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getCurrentSession } from "@/lib/auth";
-import { getResumeData, listTailoredResumes } from "@/lib/resume";
+import { getResumeData, listTailoredResumes, listTailorDrafts } from "@/lib/resume";
 import LogoutButton from "@/components/admin/LogoutButton";
 import {
   ProfileForm,
@@ -34,6 +34,7 @@ export default async function AdminPage() {
 
   const data = getResumeData();
   const tailoredResumes = listTailoredResumes();
+  const tailorDrafts = listTailorDrafts();
 
   return (
     <div className="min-h-screen">
@@ -83,7 +84,7 @@ export default async function AdminPage() {
         <SkillsForm initial={data.skills} />
         <ProjectsForm initial={data.projects} />
         <EducationForm initial={data.education} />
-        <TailorPanel initial={tailoredResumes} />
+        <TailorPanel initial={tailoredResumes} drafts={tailorDrafts} />
       </main>
     </div>
   );

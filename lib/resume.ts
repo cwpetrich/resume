@@ -11,8 +11,14 @@ import type {
   Project,
   SchoolEntry,
   TailoredResumeRecord,
+  TailorDraft,
 } from "./data";
-import type { Clarification, TailoringReport } from "./tailorPlan";
+import {
+  mergeDraft,
+  type Clarification,
+  type TailorDraftPatch,
+  type TailoringReport,
+} from "./tailorPlan";
 
 const j = <T>(s: string): T => JSON.parse(s) as T;
 
@@ -318,4 +324,79 @@ export function getTailoredResume(id: string): TailoredResumeRecord | null {
 
 export function deleteTailoredResume(id: string) {
   getDb().prepare("DELETE FROM tailored_resumes WHERE id = ?").run(id);
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Tailoring drafts — postings in progress, saved as you go (admin only).    */
+/* -------------------------------------------------------------------------- */
+
+export type { TailorDraftPatch } from "./tailorPlan";
+
+function rowToDraft(r: Record<string, string | null>): TailorDraft {
+  return {
+    id: r.id!,
+    createdAt: r.created_at!,
+    updatedAt: r.updated_at!,
+    label: r.label!,
+    jobDescription: r.job_description!,
+    requirements: r.requirements ? JSON.parse(r.requirements) : null,
+    clarifications: JSON.parse(r.clarifications!),
+    bank: JSON.parse(r.bank!),
+  };
+}
+
+export function getTailorDraft(id: string): TailorDraft | null {
+  const r = getDb().prepare("SELECT * FROM tailor_drafts WHERE id = ?").get(id) as
+    | Record<string, string | null>
+    | undefined;
+  return r ? rowToDraft(r) : null;
+}
+
+export function listTailorDrafts(): TailorDraft[] {
+  return (
+    getDb()
+      .prepare("SELECT * FROM tailor_drafts ORDER BY updated_at DESC")
+      .all() as Record<string, string | null>[]
+  ).map(rowToDraft);
+}
+
+/**
+ * Create or update a draft. Fields left undefined in the patch are kept as
+ * they are, so a save of just the posting text can never wipe out an
+ * analysis that the server stored a moment earlier.
+ */
+export function saveTailorDraft(id: string, patch: TailorDraftPatch): TailorDraft {
+  const db = getDb();
+  return db.transaction(() => {
+    const now = new Date().toISOString();
+    const cur: TailorDraft = getTailorDraft(id) ?? {
+      id,
+      createdAt: now,
+      updatedAt: now,
+      label: "",
+      jobDescription: "",
+      requirements: null,
+      clarifications: [],
+      bank: [],
+    };
+    const next = mergeDraft(cur, patch, now);
+    db.prepare(
+      `INSERT INTO tailor_drafts (id, created_at, updated_at, label, job_description, requirements, clarifications, bank)
+       VALUES (@id, @createdAt, @updatedAt, @label, @jobDescription, @requirements, @clarifications, @bank)
+       ON CONFLICT(id) DO UPDATE SET
+         updated_at = excluded.updated_at, label = excluded.label,
+         job_description = excluded.job_description, requirements = excluded.requirements,
+         clarifications = excluded.clarifications, bank = excluded.bank`,
+    ).run({
+      ...next,
+      requirements: next.requirements ? JSON.stringify(next.requirements) : null,
+      clarifications: JSON.stringify(next.clarifications),
+      bank: JSON.stringify(next.bank),
+    });
+    return next;
+  })();
+}
+
+export function deleteTailorDraft(id: string) {
+  getDb().prepare("DELETE FROM tailor_drafts WHERE id = ?").run(id);
 }

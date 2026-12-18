@@ -12,7 +12,7 @@
  * ============================================================================
  */
 
-import type { Clarification, TailoringReport } from "./tailorPlan";
+import type { Clarification, Requirement, TailoringReport } from "./tailorPlan";
 
 export interface Profile {
   name: string;
@@ -191,6 +191,25 @@ export interface TailoredResumeRecord {
   clarifications?: Clarification[];
   /** Requirement coverage, bullets the fact check reverted, and warnings. */
   report?: TailoringReport;
+}
+
+/**
+ * A job posting being tailored but not yet generated (admin only). Saved as
+ * you go, so leaving mid-way — even while the analysis is running — loses
+ * nothing and never re-runs the paid analysis step.
+ */
+export interface TailorDraft {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  label: string;
+  jobDescription: string;
+  /** Null until the posting has been analyzed. */
+  requirements: Requirement[] | null;
+  /** The clarifying questions and your answers so far. */
+  clarifications: Clarification[];
+  /** Ids of answers ticked "save to fact bank". */
+  bank: string[];
 }
 
 /** The full assembled shape the UI consumes. */

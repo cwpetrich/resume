@@ -13,6 +13,9 @@ import {
   saveEducation,
   getResumeData,
   saveTailoredResume,
+  saveTailorDraft,
+  deleteTailorDraft,
+  type TailorDraftPatch,
   updateTailoredResume,
   saveCoverLetter,
   deleteTailoredResume,
@@ -143,19 +146,28 @@ export interface AnalyzeResult {
   error?: string;
 }
 
-/** Step 1: what the posting needs, how well the résumé covers it, and questions. */
-export async function analyzeJobPostingAction(jobDescription: string): Promise<AnalyzeResult> {
+/**
+ * Step 1: what the posting needs, how well the résumé covers it, and
+ * questions. With a `draftId`, the result is also written to that draft on
+ * the server, so it survives even if the page is closed mid-analysis.
+ */
+export async function analyzeJobPostingAction(
+  jobDescription: string,
+  draftId?: string,
+  label?: string,
+): Promise<AnalyzeResult> {
   try {
     await guard();
     if (!jobDescription.trim()) {
       return { ok: false, error: "Paste the job description first." };
     }
     const analysis = await analyzeJobPosting(getResumeData(), jobDescription);
-    return {
-      ok: true,
-      requirements: analysis.requirements,
-      clarifications: toClarifications(analysis),
-    };
+    const requirements = analysis.requirements;
+    const clarifications = toClarifications(analysis);
+    if (draftId) {
+      saveTailorDraft(draftId, { label, jobDescription, requirements, clarifications, bank: [] });
+    }
+    return { ok: true, requirements, clarifications };
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }
@@ -180,6 +192,7 @@ export async function generateTailoredResumeAction(
   label: string,
   clarifications: Clarification[] = [],
   saveToBank: string[] = [],
+  draftId?: string,
   includeCoverLetter = true,
 ): Promise<GenerateTailoredResult> {
   try {
@@ -243,6 +256,7 @@ export async function generateTailoredResumeAction(
       ...result,
     });
     if (banked.length) saveExperience(jobs);
+    if (draftId) deleteTailorDraft(draftId); // done — it's a saved version now
 
     revalidate();
     return {
@@ -280,6 +294,30 @@ export async function generateCoverLetterAction(
     revalidate();
     revalidatePath(`/admin/tailored/${id}`);
     return { ok: true, coverLetter: result.coverLetter };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/** Autosave a posting in progress. Undefined fields are left unchanged. */
+export async function saveTailorDraftAction(
+  id: string,
+  patch: TailorDraftPatch,
+): Promise<SaveResult> {
+  try {
+    await guard();
+    saveTailorDraft(id, patch);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+export async function deleteTailorDraftAction(id: string): Promise<SaveResult> {
+  try {
+    await guard();
+    deleteTailorDraft(id);
+    return { ok: true };
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }

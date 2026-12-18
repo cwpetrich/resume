@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import type {
   Profile,
   SocialLink,
@@ -20,11 +20,14 @@ import {
   saveProjectsAction,
   saveEducationAction,
   analyzeJobPostingAction,
+  saveTailorDraftAction,
+  deleteTailorDraftAction,
   generateTailoredResumeAction,
   deleteTailoredResumeAction,
 } from "@/app/admin/actions";
 import type { Clarification, Requirement } from "@/lib/tailorPlan";
 import type { TailoredResumeSummary } from "@/lib/resume";
+import type { TailorDraft } from "@/lib/data";
 import { TextInput, TextArea, StringList, ListEditor, SectionCard, inputCls } from "./ui";
 
 /* ----------------------------- Profile & contact ----------------------------- */
@@ -409,11 +412,38 @@ export function EducationForm({ initial }: { initial: SchoolEntry[] }) {
 }
 
 /* --------------------------- Tailor for a job posting ------------------------- */
-export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
+const newDraftId = () =>
+  typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+/** What autosave sends for the current state (also used to skip no-op saves). */
+function draftPatch(
+  label: string,
+  jobDescription: string,
+  requirements: Requirement[] | null,
+  questions: Clarification[],
+  bank: Set<string>,
+) {
+  // Before analysis, only send the posting fields — never a null analysis that
+  // could overwrite one the server just stored from an in-flight analyze call.
+  return requirements === null
+    ? { label, jobDescription }
+    : { label, jobDescription, requirements, clarifications: questions, bank: Array.from(bank) };
+}
+
+export function TailorPanel({
+  initial,
+  drafts: initialDrafts,
+}: {
+  initial: TailoredResumeSummary[];
+  drafts: TailorDraft[];
+}) {
   const [label, setLabel] = useState("");
   const [jobDescription, setJobDescription] = useState("");
   const [includeCoverLetter, setIncludeCoverLetter] = useState(true);
   const [saved, setSaved] = useState<TailoredResumeSummary[]>(initial);
+  const [drafts, setDrafts] = useState<TailorDraft[]>(initialDrafts);
   const [pending, start] = useTransition();
   const [busy, setBusy] = useState<null | "analyze" | "generate">(null);
   const [error, setError] = useState<string | null>(null);
@@ -422,30 +452,165 @@ export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
   const [questions, setQuestions] = useState<Clarification[]>([]);
   const [bank, setBank] = useState<Set<string>>(new Set());
 
-  const reset = () => {
+  // Autosave: the draft being worked on, and what was last saved for it.
+  const [draftId, setDraftId] = useState<string | null>(null);
+  const [saveState, setSaveState] = useState<null | "saving" | "saved" | string>(null);
+  const lastSaved = useRef<string>("");
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const patch = draftPatch(label, jobDescription, requirements, questions, bank);
+  const snapshot = JSON.stringify(patch);
+  const hasContent = !!(label.trim() || jobDescription.trim());
+
+  /** Save now if anything changed. Returns the draft id (creating one if needed). */
+  const flush = useCallback((): string | null => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    if (!draftId && !hasContent) return null;
+    const id = draftId ?? newDraftId();
+    if (!draftId) setDraftId(id);
+    if (snapshot === lastSaved.current && draftId) return id;
+    lastSaved.current = snapshot;
+    setSaveState("saving");
+    const sent = JSON.parse(snapshot);
+    saveTailorDraftAction(id, sent).then((res) => {
+      setSaveState(res.ok ? "saved" : res.error || "couldn't save draft");
+    });
+    // Keep the "in progress" list current without a reload.
+    setDrafts((ds) => {
+      const now = new Date().toISOString();
+      const existing = ds.find((d) => d.id === id);
+      const next: TailorDraft = {
+        id,
+        createdAt: existing?.createdAt ?? now,
+        updatedAt: now,
+        label: sent.label,
+        jobDescription: sent.jobDescription,
+        requirements: sent.requirements ?? existing?.requirements ?? null,
+        clarifications: sent.clarifications ?? existing?.clarifications ?? [],
+        bank: sent.bank ?? existing?.bank ?? [],
+      };
+      return [next, ...ds.filter((d) => d.id !== id)];
+    });
+    return id;
+  }, [draftId, hasContent, snapshot]);
+
+  // Debounced save after edits; immediate save when the tab is hidden/closed.
+  useEffect(() => {
+    if (busy === "analyze" || busy === "generate") return;
+    if (snapshot === lastSaved.current) return;
+    if (!draftId && !hasContent) return;
+    timer.current = setTimeout(flush, 800);
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, [snapshot, draftId, hasContent, busy, flush]);
+
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", flush);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", flush);
+    };
+  }, [flush]);
+
+  const load = (d: TailorDraft | null) => {
+    setLabel(d?.label ?? "");
+    setJobDescription(d?.jobDescription ?? "");
+    setRequirements(d?.requirements ?? null);
+    setQuestions(d?.clarifications ?? []);
+    setBank(new Set(d?.bank ?? []));
+    setDraftId(d?.id ?? null);
+    setError(null);
+    setSaveState(null);
+    lastSaved.current = d
+      ? JSON.stringify(
+          draftPatch(d.label, d.jobDescription, d.requirements, d.clarifications, new Set(d.bank)),
+        )
+      : "";
+  };
+
+  /** Switch to another draft (or a blank one), saving the current one first. */
+  const switchTo = (d: TailorDraft | null) => {
+    flush();
+    load(d);
+  };
+
+  const discardDraft = (id: string) => {
+    const d = drafts.find((x) => x.id === id);
+    const answered = d?.clarifications.filter((c) => c.answer.trim()).length ?? 0;
+    if (
+      !confirm(
+        `Discard "${d?.label.trim() || "Untitled"}"?` +
+          (answered ? ` Your ${answered} answer(s) will be lost.` : ""),
+      )
+    )
+      return;
+    if (timer.current) clearTimeout(timer.current);
+    setDrafts((ds) => ds.filter((x) => x.id !== id));
+    if (id === draftId) load(null);
+    deleteTailorDraftAction(id);
+  };
+
+  /** Back to editing the posting. The analysis no longer matches, so it's cleared. */
+  const editPosting = () => {
+    const answered = questions.filter((q) => q.answer.trim()).length;
+    if (
+      answered &&
+      !confirm(`Go back and edit the posting? Your ${answered} answer(s) will be cleared.`)
+    )
+      return;
     setRequirements(null);
     setQuestions([]);
     setBank(new Set());
     setError(null);
+    const id = draftId;
+    if (id) {
+      // Explicitly clear the stored analysis (autosave won't send a null one).
+      saveTailorDraftAction(id, { requirements: null, clarifications: [], bank: [] });
+      setDrafts((ds) =>
+        ds.map((d) =>
+          d.id === id ? { ...d, requirements: null, clarifications: [], bank: [] } : d,
+        ),
+      );
+    }
   };
 
   const analyze = () => {
     setError(null);
+    const id = flush() ?? newDraftId();
+    if (!draftId) setDraftId(id);
     setBusy("analyze");
     start(async () => {
-      const res = await analyzeJobPostingAction(jobDescription);
+      const res = await analyzeJobPostingAction(jobDescription, id, label);
       setBusy(null);
       if (!res.ok) {
         setError(res.error || "analysis failed");
         return;
       }
-      setRequirements(res.requirements ?? []);
-      setQuestions(res.clarifications ?? []);
+      const reqs = res.requirements ?? [];
+      const qs = res.clarifications ?? [];
+      setRequirements(reqs);
+      setQuestions(qs);
+      setBank(new Set());
+      // The server already stored this analysis in the draft.
+      lastSaved.current = JSON.stringify(draftPatch(label, jobDescription, reqs, qs, new Set()));
+      setDrafts((ds) =>
+        ds.map((d) =>
+          d.id === id ? { ...d, requirements: reqs, clarifications: qs, bank: [] } : d,
+        ),
+      );
+      setSaveState("saved");
     });
   };
 
   const generate = () => {
     setError(null);
+    const id = flush();
     setBusy("generate");
     start(async () => {
       const res = await generateTailoredResumeAction(
@@ -453,11 +618,12 @@ export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
         label,
         questions,
         Array.from(bank),
+        id ?? undefined,
         includeCoverLetter,
       );
       setBusy(null);
       if (!res.ok || !res.id) {
-        setError(res.error || "generation failed");
+        setError(res.error || "generation failed — your draft is saved, try again");
         return;
       }
       setSaved([
@@ -470,9 +636,9 @@ export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
         },
         ...saved,
       ]);
-      setJobDescription("");
-      setLabel("");
-      reset();
+      // The server deleted the draft once the version was saved.
+      setDrafts((ds) => ds.filter((d) => d.id !== id));
+      load(null);
       if (res.coverLetterError) {
         setError(
           `Résumé saved, but the cover letter failed: ${res.coverLetterError}`,
@@ -522,9 +688,90 @@ export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
           Then your bullets are reworded toward the posting using only your
           résumé and your answers. A fact check reverts any bullet that adds a
           number or tool you didn&apos;t provide. You can also generate a matching
-          cover letter from the same posting. Each result is saved below.
+          cover letter from the same posting. Your progress saves as you go, so
+          you can leave at any point and resume it later. Each result is saved below.
         </p>
       </div>
+
+      {drafts.length > 0 && (
+        <div className="mb-5 space-y-2 border-b border-term-border pb-4">
+          <div className="flex items-center justify-between">
+            <span className="text-xs text-term-dim">in progress</span>
+            {draftId && (
+              <button
+                type="button"
+                onClick={() => switchTo(null)}
+                disabled={!!busy}
+                className="text-xs text-term-accent hover:underline disabled:opacity-50"
+              >
+                + new posting
+              </button>
+            )}
+          </div>
+          {drafts.map((d) => {
+            const answered = d.clarifications.filter((c) => c.answer.trim()).length;
+            const current = d.id === draftId;
+            return (
+              <div
+                key={d.id}
+                className={
+                  "flex items-center justify-between gap-3 rounded border px-3 py-2 text-sm " +
+                  (current ? "border-term-accent bg-term-accent/5" : "border-term-border bg-black/20")
+                }
+              >
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-term-fg">
+                    {d.label.trim() || "Untitled"}
+                    {current && <span className="ml-2 text-xs font-normal text-term-accent">editing</span>}
+                  </p>
+                  <p className="text-xs text-term-dim">
+                    {d.requirements
+                      ? `analyzed · ${answered}/${d.clarifications.length} answered`
+                      : "posting only — not analyzed yet"}
+                    {" · "}
+                    {new Date(d.updatedAt).toLocaleString()}
+                  </p>
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  {!current && (
+                    <button
+                      type="button"
+                      onClick={() => switchTo(d)}
+                      disabled={!!busy}
+                      className="rounded border border-term-accent px-2 py-1 text-xs text-term-accent hover:bg-term-accent/10 disabled:opacity-50"
+                    >
+                      resume
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => discardDraft(d.id)}
+                    disabled={!!busy && current}
+                    className="rounded border border-term-border px-2 py-1 text-xs text-term-dim hover:border-red-400 hover:text-red-400 disabled:opacity-50"
+                  >
+                    ✕ discard
+                  </button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {saveState && (
+        <p
+          className={
+            "mb-3 text-xs " +
+            (saveState === "saving" || saveState === "saved" ? "text-term-dim" : "text-red-400")
+          }
+        >
+          {saveState === "saving"
+            ? "saving draft…"
+            : saveState === "saved"
+              ? "✓ draft saved — you can leave and pick this up later"
+              : saveState}
+        </p>
+      )}
 
       {requirements === null ? (
         <div className="space-y-4">
@@ -645,7 +892,7 @@ export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
                 ? "generating…"
                 : `generate tailored résumé${includeCoverLetter ? " + cover letter" : ""}${questions.length ? ` (${answeredCount}/${questions.length} answered)` : ""}`}
             </button>
-            <button type="button" onClick={reset} disabled={pending} className={secondaryBtn}>
+            <button type="button" onClick={editPosting} disabled={pending} className={secondaryBtn}>
               ← edit posting
             </button>
           </div>

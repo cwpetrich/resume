@@ -1,4 +1,11 @@
-import type { ResumeData, Job, Highlight, HighlightCategory, SkillGroup } from "./data";
+import type {
+  ResumeData,
+  Job,
+  Highlight,
+  HighlightCategory,
+  SkillGroup,
+  TailorDraft,
+} from "./data";
 
 /**
  * Pure planning/reconciliation logic for job-application tailoring — no
@@ -678,4 +685,24 @@ export function applyPlan(
   }
 
   return { summary, skills, experience, report, answerFacts };
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Drafts                                                                    */
+/* -------------------------------------------------------------------------- */
+
+export type TailorDraftPatch = Partial<
+  Pick<TailorDraft, "label" | "jobDescription" | "requirements" | "clarifications" | "bank">
+>;
+
+/**
+ * Apply an autosave patch to a stored draft. Undefined fields keep their
+ * stored value, so a save of just the posting text can't wipe out an
+ * analysis the server stored a moment earlier. Null clears explicitly.
+ */
+export function mergeDraft(cur: TailorDraft, patch: TailorDraftPatch, now: string): TailorDraft {
+  const defined = Object.fromEntries(
+    Object.entries(patch).filter(([, v]) => v !== undefined),
+  ) as TailorDraftPatch;
+  return { ...cur, ...defined, id: cur.id, createdAt: cur.createdAt, updatedAt: now };
 }

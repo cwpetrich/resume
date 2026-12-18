@@ -9,6 +9,7 @@ import {
   buildAnalysisPrompt,
   sortJobsLikeMaster,
   unsupportedClaims,
+  mergeDraft,
   type Clarification,
   type LlmPlan,
   type PlanHighlight,
@@ -437,4 +438,43 @@ test("sortJobsLikeMaster restores master order and keeps unknown jobs at the end
   const gone = { ...acme, company: "Defunct", role: "Intern" };
   const sorted = sortJobsLikeMaster(data.experience, [gone, globex, acme]);
   assert.deepEqual(sorted.map((j) => j.company), ["Acme", "Globex", "Defunct"]);
+});
+
+test("mergeDraft keeps a stored analysis when a later save omits it", () => {
+  const reqs = [
+    { id: "r1", text: "K8s", importance: "required" as const, coverage: "none" as const, evidence: "" },
+  ];
+  const cur = {
+    id: "d1",
+    createdAt: "t0",
+    updatedAt: "t1",
+    label: "Acme",
+    jobDescription: "JD",
+    requirements: reqs,
+    clarifications: [answer({ answer: "yes" })],
+    bank: ["q1"],
+  };
+  const next = mergeDraft(cur, { label: "Acme — SRE", jobDescription: "JD", requirements: undefined }, "t2");
+  assert.equal(next.label, "Acme — SRE");
+  assert.deepEqual(next.requirements, reqs);
+  assert.equal(next.clarifications[0].answer, "yes");
+  assert.deepEqual(next.bank, ["q1"]);
+  assert.equal(next.createdAt, "t0");
+  assert.equal(next.updatedAt, "t2");
+});
+
+test("mergeDraft clears the analysis when explicitly set to null", () => {
+  const cur = {
+    id: "d1",
+    createdAt: "t0",
+    updatedAt: "t1",
+    label: "",
+    jobDescription: "JD",
+    requirements: [],
+    clarifications: [answer({})],
+    bank: [],
+  };
+  const next = mergeDraft(cur, { requirements: null, clarifications: [], bank: [] }, "t2");
+  assert.equal(next.requirements, null);
+  assert.deepEqual(next.clarifications, []);
 });

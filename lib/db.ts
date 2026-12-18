@@ -82,6 +82,16 @@ CREATE TABLE IF NOT EXISTS tailored_resumes (
   cover_letter    TEXT NOT NULL DEFAULT '',
   model           TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS tailor_drafts (
+  id              TEXT PRIMARY KEY,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  label           TEXT NOT NULL,
+  job_description TEXT NOT NULL,
+  requirements    TEXT,          -- JSON Requirement[], NULL until analyzed
+  clarifications  TEXT NOT NULL, -- JSON Clarification[]
+  bank            TEXT NOT NULL  -- JSON string[]
+);
 
 -- Visitor analytics (see lib/analytics.ts). No cookies, no raw IPs: "visitor"
 -- is a hash of IP + UA with a salt that rotates daily and is then deleted.
