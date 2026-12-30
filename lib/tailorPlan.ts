@@ -692,7 +692,10 @@ export function applyPlan(
 /* -------------------------------------------------------------------------- */
 
 export type TailorDraftPatch = Partial<
-  Pick<TailorDraft, "label" | "jobDescription" | "requirements" | "clarifications" | "bank">
+  Pick<
+    TailorDraft,
+    "label" | "jobDescription" | "requirements" | "clarifications" | "bank" | "includeCoverLetter"
+  >
 >;
 
 /**

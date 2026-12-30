@@ -210,6 +210,8 @@ export interface TailorDraft {
   clarifications: Clarification[];
   /** Ids of answers ticked "save to fact bank". */
   bank: string[];
+  /** Whether to also write a cover letter when this draft is generated. */
+  includeCoverLetter: boolean;
 }
 
 /** The full assembled shape the UI consumes. */

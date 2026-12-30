@@ -90,7 +90,8 @@ CREATE TABLE IF NOT EXISTS tailor_drafts (
   job_description TEXT NOT NULL,
   requirements    TEXT,          -- JSON Requirement[], NULL until analyzed
   clarifications  TEXT NOT NULL, -- JSON Clarification[]
-  bank            TEXT NOT NULL  -- JSON string[]
+  bank            TEXT NOT NULL, -- JSON string[]
+  cover_letter    INTEGER NOT NULL DEFAULT 1 -- also write a cover letter (0/1)
 );
 
 -- Visitor analytics (see lib/analytics.ts). No cookies, no raw IPs: "visitor"
@@ -155,6 +156,9 @@ function migrate(db: DB) {
   }
   if (!cols("tailored_resumes").has("report")) {
     db.exec("ALTER TABLE tailored_resumes ADD COLUMN report TEXT"); // JSON TailoringReport
+  }
+  if (!cols("tailor_drafts").has("cover_letter")) {
+    db.exec("ALTER TABLE tailor_drafts ADD COLUMN cover_letter INTEGER NOT NULL DEFAULT 1");
   }
 }
 

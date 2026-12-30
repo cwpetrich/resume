@@ -424,12 +424,20 @@ function draftPatch(
   requirements: Requirement[] | null,
   questions: Clarification[],
   bank: Set<string>,
+  includeCoverLetter: boolean,
 ) {
   // Before analysis, only send the posting fields — never a null analysis that
   // could overwrite one the server just stored from an in-flight analyze call.
   return requirements === null
-    ? { label, jobDescription }
-    : { label, jobDescription, requirements, clarifications: questions, bank: Array.from(bank) };
+    ? { label, jobDescription, includeCoverLetter }
+    : {
+        label,
+        jobDescription,
+        includeCoverLetter,
+        requirements,
+        clarifications: questions,
+        bank: Array.from(bank),
+      };
 }
 
 export function TailorPanel({
@@ -458,7 +466,7 @@ export function TailorPanel({
   const lastSaved = useRef<string>("");
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const patch = draftPatch(label, jobDescription, requirements, questions, bank);
+  const patch = draftPatch(label, jobDescription, requirements, questions, bank, includeCoverLetter);
   const snapshot = JSON.stringify(patch);
   const hasContent = !!(label.trim() || jobDescription.trim());
 
@@ -489,6 +497,7 @@ export function TailorPanel({
         requirements: sent.requirements ?? existing?.requirements ?? null,
         clarifications: sent.clarifications ?? existing?.clarifications ?? [],
         bank: sent.bank ?? existing?.bank ?? [],
+        includeCoverLetter: sent.includeCoverLetter,
       };
       return [next, ...ds.filter((d) => d.id !== id)];
     });
@@ -524,12 +533,20 @@ export function TailorPanel({
     setRequirements(d?.requirements ?? null);
     setQuestions(d?.clarifications ?? []);
     setBank(new Set(d?.bank ?? []));
+    setIncludeCoverLetter(d?.includeCoverLetter ?? true);
     setDraftId(d?.id ?? null);
     setError(null);
     setSaveState(null);
     lastSaved.current = d
       ? JSON.stringify(
-          draftPatch(d.label, d.jobDescription, d.requirements, d.clarifications, new Set(d.bank)),
+          draftPatch(
+            d.label,
+            d.jobDescription,
+            d.requirements,
+            d.clarifications,
+            new Set(d.bank),
+            d.includeCoverLetter,
+          ),
         )
       : "";
   };
@@ -598,7 +615,9 @@ export function TailorPanel({
       setQuestions(qs);
       setBank(new Set());
       // The server already stored this analysis in the draft.
-      lastSaved.current = JSON.stringify(draftPatch(label, jobDescription, reqs, qs, new Set()));
+      lastSaved.current = JSON.stringify(
+        draftPatch(label, jobDescription, reqs, qs, new Set(), includeCoverLetter),
+      );
       setDrafts((ds) =>
         ds.map((d) =>
           d.id === id ? { ...d, requirements: reqs, clarifications: qs, bank: [] } : d,

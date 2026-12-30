@@ -121,12 +121,13 @@ export interface CoverLetterResult {
   model: string;
 }
 
-/** Write a cover letter for the same posting, from the candidate's real facts. */
+/** Write a cover letter for the same posting, from the candidate's real facts and answers. */
 export async function generateCoverLetter(
   data: ResumeData,
   jobDescription: string,
+  clarifications: Clarification[] = [],
 ): Promise<CoverLetterResult> {
-  const prompt = buildCoverLetterPrompt(data, jobDescription);
+  const prompt = buildCoverLetterPrompt(data, jobDescription, clarifications);
   const raw = await callClaude(prompt, COVER_LETTER_SCHEMA);
   const plan = parseCoverLetter(raw);
   return { coverLetter: plan.letter, model: MODEL };

@@ -205,7 +205,7 @@ export async function generateTailoredResumeAction(
     const [resumeSettled, letterSettled] = await Promise.allSettled([
       generateTailoredResume(data, jobDescription, qa),
       includeCoverLetter
-        ? generateCoverLetter(data, jobDescription)
+        ? generateCoverLetter(data, jobDescription, qa)
         : Promise.resolve(null),
     ]);
     if (resumeSettled.status === "rejected") {
@@ -287,7 +287,12 @@ export async function generateCoverLetterAction(
       return { ok: false, error: "That tailored résumé no longer exists." };
     }
     const data = getResumeData();
-    const result = await generateCoverLetter(data, record.jobDescription);
+    // Reuse the answers given when this version was tailored.
+    const result = await generateCoverLetter(
+      data,
+      record.jobDescription,
+      record.clarifications ?? [],
+    );
     if (!saveCoverLetter(id, result.coverLetter)) {
       return { ok: false, error: "That tailored résumé no longer exists." };
     }

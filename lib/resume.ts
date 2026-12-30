@@ -342,6 +342,8 @@ function rowToDraft(r: Record<string, string | null>): TailorDraft {
     requirements: r.requirements ? JSON.parse(r.requirements) : null,
     clarifications: JSON.parse(r.clarifications!),
     bank: JSON.parse(r.bank!),
+    // SQLite returns this INTEGER column as a number; default on for old rows.
+    includeCoverLetter: Number(r.cover_letter ?? 1) !== 0,
   };
 }
 
@@ -378,20 +380,23 @@ export function saveTailorDraft(id: string, patch: TailorDraftPatch): TailorDraf
       requirements: null,
       clarifications: [],
       bank: [],
+      includeCoverLetter: true,
     };
     const next = mergeDraft(cur, patch, now);
     db.prepare(
-      `INSERT INTO tailor_drafts (id, created_at, updated_at, label, job_description, requirements, clarifications, bank)
-       VALUES (@id, @createdAt, @updatedAt, @label, @jobDescription, @requirements, @clarifications, @bank)
+      `INSERT INTO tailor_drafts (id, created_at, updated_at, label, job_description, requirements, clarifications, bank, cover_letter)
+       VALUES (@id, @createdAt, @updatedAt, @label, @jobDescription, @requirements, @clarifications, @bank, @coverLetter)
        ON CONFLICT(id) DO UPDATE SET
          updated_at = excluded.updated_at, label = excluded.label,
          job_description = excluded.job_description, requirements = excluded.requirements,
-         clarifications = excluded.clarifications, bank = excluded.bank`,
+         clarifications = excluded.clarifications, bank = excluded.bank,
+         cover_letter = excluded.cover_letter`,
     ).run({
       ...next,
       requirements: next.requirements ? JSON.stringify(next.requirements) : null,
       clarifications: JSON.stringify(next.clarifications),
       bank: JSON.stringify(next.bank),
+      coverLetter: next.includeCoverLetter ? 1 : 0,
     });
     return next;
   })();

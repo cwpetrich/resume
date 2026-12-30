@@ -453,12 +453,14 @@ test("mergeDraft keeps a stored analysis when a later save omits it", () => {
     requirements: reqs,
     clarifications: [answer({ answer: "yes" })],
     bank: ["q1"],
+    includeCoverLetter: false,
   };
   const next = mergeDraft(cur, { label: "Acme — SRE", jobDescription: "JD", requirements: undefined }, "t2");
   assert.equal(next.label, "Acme — SRE");
   assert.deepEqual(next.requirements, reqs);
   assert.equal(next.clarifications[0].answer, "yes");
   assert.deepEqual(next.bank, ["q1"]);
+  assert.equal(next.includeCoverLetter, false, "omitted cover-letter choice is kept");
   assert.equal(next.createdAt, "t0");
   assert.equal(next.updatedAt, "t2");
 });
@@ -473,8 +475,25 @@ test("mergeDraft clears the analysis when explicitly set to null", () => {
     requirements: [],
     clarifications: [answer({})],
     bank: [],
+    includeCoverLetter: true,
   };
   const next = mergeDraft(cur, { requirements: null, clarifications: [], bank: [] }, "t2");
   assert.equal(next.requirements, null);
   assert.deepEqual(next.clarifications, []);
+});
+
+test("mergeDraft updates the cover-letter choice when it is sent", () => {
+  const cur = {
+    id: "d1",
+    createdAt: "t0",
+    updatedAt: "t1",
+    label: "",
+    jobDescription: "JD",
+    requirements: null,
+    clarifications: [],
+    bank: [],
+    includeCoverLetter: true,
+  };
+  const next = mergeDraft(cur, { includeCoverLetter: false }, "t2");
+  assert.equal(next.includeCoverLetter, false);
 });

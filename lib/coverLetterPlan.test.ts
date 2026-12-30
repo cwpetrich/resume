@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildCoverLetterPrompt, parseCoverLetter } from "./coverLetterPlan";
 import type { ResumeData } from "./data";
+import type { Clarification } from "./tailorPlan";
 
 function makeData(): ResumeData {
   return {
@@ -87,4 +88,35 @@ test("buildCoverLetterPrompt embeds the job description and real facts", () => {
   assert.ok(prompt.includes("State U"));
   assert.ok(prompt.includes("never invent"));
   assert.ok(prompt.includes("Do NOT include a date"));
+});
+
+test("buildCoverLetterPrompt includes answered clarifying questions, not skipped ones", () => {
+  const qs: Clarification[] = [
+    {
+      id: "q1",
+      question: "Have you run Kubernetes in production?",
+      requirement: "Kubernetes",
+      company: "Acme",
+      role: "Senior Engineer",
+      answer: "  Yes — ran 40 services on EKS.  ",
+    },
+    {
+      id: "q2",
+      question: "Have you used Terraform?",
+      requirement: "Terraform",
+      company: null,
+      role: null,
+      answer: "",
+    },
+  ];
+  const prompt = buildCoverLetterPrompt(makeData(), "Platform role.", qs);
+  assert.match(prompt, /Yes — ran 40 services on EKS\./);
+  assert.match(prompt, /Acme — Senior Engineer/);
+  assert.doesNotMatch(prompt, /Have you used Terraform\?/);
+  assert.match(prompt, /lacks that experience/);
+});
+
+test("buildCoverLetterPrompt says (none) when there are no answers", () => {
+  const prompt = buildCoverLetterPrompt(makeData(), "Platform role.");
+  assert.match(prompt, /CLARIFYING QUESTIONS \(JSON\):\n\(none\)/);
 });

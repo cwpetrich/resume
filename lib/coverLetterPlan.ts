@@ -1,4 +1,5 @@
 import type { ResumeData } from "./data";
+import type { Clarification } from "./tailorPlan";
 
 /**
  * Pure prompt-building and response-parsing for cover letters generated
@@ -7,6 +8,7 @@ import type { ResumeData } from "./data";
  *
  * Unlike résumé tailoring, a cover letter is newly written prose. The safety
  * model is prompt-side: the model is given the candidate's real fact sheet
+ * (plus any answers they gave to the tailoring step's clarifying questions)
  * and told never to invent companies, titles, dates, numbers, or skills.
  * parseCoverLetter only checks that the model returned usable letter text;
  * it cannot reconcile sentences against existing highlight strings the way
@@ -30,7 +32,16 @@ export const COVER_LETTER_SCHEMA = {
 export function buildCoverLetterPrompt(
   data: ResumeData,
   jobDescription: string,
+  clarifications: Clarification[] = [],
 ): string {
+  const qa = clarifications
+    .filter((c) => c.answer.trim())
+    .map((c) => ({
+      about_job: c.company ? `${c.company} — ${c.role}` : "(general)",
+      question: c.question,
+      answer: c.answer.trim(),
+    }));
+
   const factSheet = {
     profile: {
       name: data.profile.name,
@@ -60,7 +71,7 @@ export function buildCoverLetterPrompt(
     education: data.education,
   };
 
-  return `You are writing a cover letter for a software engineer applying to a specific job. Work ONLY from the facts given below — never invent companies, titles, dates, numbers, outcomes, skills, or a hiring manager's name that is not present in the fact sheet or the job posting.
+  return `You are writing a cover letter for a software engineer applying to a specific job. Work ONLY from the facts given below — the fact sheet and the candidate's own answers — never invent companies, titles, dates, numbers, outcomes, skills, or a hiring manager's name that is not present in the fact sheet, the answers, or the job posting.
 
 JOB POSTING:
 """
@@ -69,6 +80,10 @@ ${jobDescription}
 
 CANDIDATE FACT SHEET (JSON):
 ${JSON.stringify(factSheet, null, 2)}
+
+CANDIDATE'S ANSWERS TO CLARIFYING QUESTIONS (JSON):
+${qa.length ? JSON.stringify(qa, null, 2) : "(none)"}
+These answers are the candidate's own words and count as facts, just like the fact sheet. An answer of "no" (or similar) means the candidate lacks that experience — never imply otherwise.
 
 Return ONLY valid JSON (no markdown fences, no commentary) matching exactly this shape:
 {
@@ -80,7 +95,7 @@ Rules:
 - Do NOT include a date, letterhead, postal addresses, or the candidate's contact details — those are added when the letter is displayed and printed.
 - Address the letter to the hiring manager by name only if that name appears in the job posting; otherwise use "Dear Hiring Manager,".
 - Open with the specific role (and company, if the posting names one) and why this candidate is a fit, using only facts from the sheet.
-- In the body, connect 2–3 of the candidate's most relevant real achievements to what the posting actually asks for. Prefer recent experience. You may mention a project or education item if it is genuinely relevant.
+- In the body, connect 2–3 of the candidate's most relevant real achievements (from the fact sheet or their answers) to what the posting actually asks for. Prefer recent experience. You may mention a project or education item if it is genuinely relevant.
 - Close with a short, confident request to talk — no clichés, no invented enthusiasm about products or missions that the posting does not mention.
 - Keep it to one page: roughly 250–400 words. Professional, specific, and plain-spoken.
 - If the posting names a company, you may use that company name. Do not invent a company, team, or product that appears in neither the posting nor the fact sheet.`;
