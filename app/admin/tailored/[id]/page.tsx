@@ -33,6 +33,7 @@ export default async function TailoredResumePage({
         summary: record.summary,
         skills: record.skills,
         experience,
+        coverLetter: record.coverLetter,
       }}
       masterExperience={data.experience}
       profile={data.profile}

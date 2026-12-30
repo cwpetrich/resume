@@ -86,11 +86,19 @@ highlight bullets to foreground for that posting — it never invents new
 highlight text, companies, dates, or skills; only the tailored intro summary
 paragraph is freshly written, and only from facts already in your résumé.
 
+The same panel can also write a **cover letter** for that posting. The letter
+is newly written prose, still constrained to facts already on your résumé
+(and to company/role names that appear in the job description). Uncheck
+"also write a cover letter" if you only want the tailored résumé. Older saved
+versions, or ones generated without a letter, can get one later from the
+cover-letter tab.
+
 Every generated version is saved (labeled, timestamped) and viewable at
-`/admin/tailored/<id>`, with its own "download résumé (.pdf)" button that
-reuses the same print pipeline as the main résumé. Saved versions can be
-deleted from the admin panel. This tool and its output are admin-only — there
-is no public job-tailoring page.
+`/admin/tailored/<id>`, with tabs for the résumé and the cover letter. Each
+has its own download button that reuses the same print pipeline as the main
+résumé; the cover letter can also be copied to the clipboard. Both documents
+are editable. Saved versions can be deleted from the admin panel. This tool
+and its output are admin-only — there is no public job-tailoring page.
 
 ### Building up richer experience data for tailoring
 
@@ -165,10 +173,11 @@ npm run start   # serve the production build on :3000
 npm test
 ```
 
-Covers the analytics event validation (`lib/analyticsEvents.ts`) and the
+Covers the analytics event validation (`lib/analyticsEvents.ts`), the
 job-tailoring reconciliation logic in `lib/tailorPlan.ts` — the
 code that guarantees the LLM can only reorder/select real résumé data and
-never fabricate companies, dates, skills, or highlight text. Uses Node's
+never fabricate companies, dates, skills, or highlight text — and the
+cover-letter prompt/response parsing in `lib/coverLetterPlan.ts`. Uses Node's
 built-in test runner (via `tsx`, no extra framework) since this project has
 no other test suite yet.
 
@@ -241,7 +250,7 @@ app/
   layout.tsx      metadata / SEO / JSON-LD
   login/          login page + auth action
   admin/          protected editor page + save actions
-  admin/tailored/[id]/  view + download one saved tailored résumé
+  admin/tailored/[id]/  view, edit, and download one saved tailored résumé + cover letter
 components/
   …               public UI sections (Hero, Experience, Skills, …)
   PrintResume.tsx print/PDF résumé (multi-page, full detail)
@@ -252,6 +261,7 @@ lib/
   db.ts           SQLite connection, schema, first-run seeding
   resume.ts       read (getResumeData) + per-section writes + tailored-résumé CRUD
   tailorPlan.ts   pure prompt-building + plan reconciliation (unit-tested)
+  coverLetterPlan.ts  cover-letter prompt + response parsing (unit-tested)
   tailor.ts       Anthropic API call + wiring (server-only, uses tailorPlan.ts)
   auth.ts         password hashing + session cookie (Node runtime)
   session.ts      JWT sign/verify (edge-safe, used by middleware)

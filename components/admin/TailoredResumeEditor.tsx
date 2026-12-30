@@ -11,10 +11,16 @@ import type {
   SkillGroup,
 } from "@/lib/data";
 import type { TailoredResumeEdit } from "@/lib/resume";
-import { updateTailoredResumeAction } from "@/app/admin/actions";
+import {
+  updateTailoredResumeAction,
+  generateCoverLetterAction,
+} from "@/app/admin/actions";
 import ResumeDocument from "@/components/ResumeDocument";
+import CoverLetterDocument from "@/components/CoverLetterDocument";
 import DownloadResume from "@/components/DownloadResume";
 import { TextInput, TextArea, StringList, ListEditor, inputCls } from "./ui";
+
+type DocTab = "resume" | "letter";
 
 /**
  * Viewer + editor for one saved tailored résumé (/admin/tailored/[id]).
@@ -23,7 +29,8 @@ import { TextInput, TextArea, StringList, ListEditor, inputCls } from "./ui";
  * preview so every change is visible before saving. Edits are free-form: the
  * no-fabrication guarantee applies to what the LLM generates, not to what the
  * owner writes by hand. Header (name/contact) and education are always read
- * from the master résumé, so they aren't editable here.
+ * from the master résumé, so they aren't editable here. The same page also
+ * holds the cover letter generated for this posting.
  */
 export default function TailoredResumeEditor({
   id,
@@ -48,8 +55,10 @@ export default function TailoredResumeEditor({
   const [saved, setSaved] = useState(initial);
   const [draft, setDraft] = useState(initial);
   const [editing, setEditing] = useState(false);
+  const [tab, setTab] = useState<DocTab>("resume");
   const [editedAt, setEditedAt] = useState(meta.editedAt);
   const [status, setStatus] = useState<null | "ok" | string>(null);
+  const [copied, setCopied] = useState(false);
   const [pending, start] = useTransition();
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
@@ -77,6 +86,48 @@ export default function TailoredResumeEditor({
     setDraft(saved);
     setStatus(null);
     setEditing(false);
+  };
+
+  const switchTab = (next: DocTab) => {
+    if (next === tab) return;
+    if (dirty && !confirm("Leave this tab without saving your changes?")) return;
+    if (dirty) setDraft(saved);
+    setEditing(false);
+    setStatus(null);
+    setTab(next);
+  };
+
+  const generateLetter = () => {
+    if (
+      draft.coverLetter.trim() &&
+      !confirm("Replace the current cover letter with a newly generated one?")
+    ) {
+      return;
+    }
+    setStatus(null);
+    start(async () => {
+      const res = await generateCoverLetterAction(id);
+      if (res.ok && res.coverLetter) {
+        const next = { ...saved, coverLetter: res.coverLetter };
+        setSaved(next);
+        setDraft((d) => ({ ...d, coverLetter: res.coverLetter! }));
+        setEditing(false);
+        setTab("letter");
+        setStatus("ok");
+      } else {
+        setStatus(res.error || "cover letter generation failed");
+      }
+    });
+  };
+
+  const copyLetter = async () => {
+    try {
+      await navigator.clipboard.writeText(draft.coverLetter);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
+    } catch {
+      setStatus("could not copy the cover letter");
+    }
   };
 
   // Don't lose work: warn on tab close / reload, and save on Ctrl/Cmd-S.
@@ -109,6 +160,16 @@ export default function TailoredResumeEditor({
       experience={draft.experience}
     />
   );
+
+  const letterDoc = (
+    <CoverLetterDocument
+      profile={profile}
+      socials={socials}
+      letter={draft.coverLetter}
+    />
+  );
+
+  const hasLetter = Boolean(draft.coverLetter.trim());
 
   const btn =
     "rounded border px-4 py-2 text-sm font-semibold transition-colors disabled:opacity-50";
@@ -150,7 +211,7 @@ export default function TailoredResumeEditor({
               </p>
             )}
           </div>
-          <div className="flex shrink-0 items-center gap-3">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-3">
             {status === "ok" && !dirty && (
               <span className="text-xs text-term-accent">✓ saved</span>
             )}
@@ -186,6 +247,43 @@ export default function TailoredResumeEditor({
                   done
                 </button>
               )
+            ) : tab === "letter" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={generateLetter}
+                  disabled={pending}
+                  className={secondary}
+                >
+                  {pending
+                    ? "working…"
+                    : hasLetter
+                      ? "regenerate"
+                      : "generate cover letter"}
+                </button>
+                {hasLetter && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={copyLetter}
+                      className={secondary}
+                    >
+                      {copied ? "copied" : "copy"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditing(true)}
+                      className={secondary}
+                    >
+                      ✎ edit
+                    </button>
+                    <DownloadResume
+                      pdfTitle={`${profile.name} — ${saved.label} — Cover Letter`}
+                      label="⤓ download cover letter (.pdf)"
+                    />
+                  </>
+                )}
+              </>
             ) : (
               <>
                 <button
@@ -204,7 +302,39 @@ export default function TailoredResumeEditor({
         </div>
       </div>
 
-      {editing ? (
+      <div className="no-print mx-auto flex max-w-3xl gap-2 px-6 pt-4">
+        <TabButton active={tab === "resume"} onClick={() => switchTab("resume")}>
+          résumé
+        </TabButton>
+        <TabButton active={tab === "letter"} onClick={() => switchTab("letter")}>
+          cover letter
+        </TabButton>
+      </div>
+
+      {editing && tab === "letter" ? (
+        <div className="mx-auto grid max-w-7xl gap-6 px-5 py-6 lg:grid-cols-2">
+          <div className="no-print space-y-6 rounded-lg border border-term-border bg-term-bg p-5">
+            <p className="text-xs text-term-dim">
+              Changes apply only to this cover letter. The letterhead always
+              comes from your main résumé. Ctrl/⌘-S saves.
+            </p>
+            <TextArea
+              label="cover letter"
+              value={draft.coverLetter}
+              onChange={(coverLetter) => patch({ coverLetter })}
+              rows={18}
+            />
+          </div>
+          <div className="lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:self-start lg:overflow-y-auto">
+            <span className="no-print mb-2 block text-xs uppercase tracking-wide text-gray-500">
+              preview{dirty ? " — unsaved" : ""}
+            </span>
+            <div className="resume-doc rounded border border-gray-200 p-6 text-black shadow-sm print:border-0 print:p-0 print:shadow-none">
+              {letterDoc}
+            </div>
+          </div>
+        </div>
+      ) : editing ? (
         <div className="mx-auto grid max-w-7xl gap-6 px-5 py-6 lg:grid-cols-2">
           <div className="no-print space-y-6 rounded-lg border border-term-border bg-term-bg p-5">
             <p className="text-xs text-term-dim">
@@ -295,6 +425,35 @@ export default function TailoredResumeEditor({
             </div>
           </div>
         </div>
+      ) : tab === "letter" ? (
+        <>
+          {hasLetter ? (
+            <div className="resume-doc mx-auto max-w-3xl px-6 py-8 text-black print:p-0">
+              {letterDoc}
+            </div>
+          ) : (
+            <div className="no-print mx-auto max-w-3xl px-6 py-12 text-center">
+              <p className="text-sm text-gray-600">
+                No cover letter yet for this posting.
+              </p>
+              <button
+                type="button"
+                onClick={generateLetter}
+                disabled={pending}
+                className={`${primary} mt-4`}
+              >
+                {pending ? "working…" : "generate cover letter"}
+              </button>
+            </div>
+          )}
+
+          <JobDescriptionFooter
+            createdAt={meta.createdAt}
+            model={meta.model}
+            editedAt={editedAt}
+            jobDescription={jobDescription}
+          />
+        </>
       ) : (
         <>
           {/* Same .resume-doc typography as the main PDF; padding is screen-only
@@ -303,21 +462,67 @@ export default function TailoredResumeEditor({
             {doc}
           </div>
 
-          <div className="no-print mx-auto max-w-3xl border-t border-term-border px-6 py-6">
-            <p className="mb-4 text-xs text-gray-500">
-              Generated {new Date(meta.createdAt).toLocaleString()}
-              {meta.model ? ` by ${meta.model}` : ""}
-              {editedAt ? ` · edited ${new Date(editedAt).toLocaleString()}` : ""}
-            </p>
-            <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-term-dim">
-              Job description this was tailored to
-            </h2>
-            <pre className="whitespace-pre-wrap rounded border border-term-border bg-term-panel p-4 text-xs text-term-fg">
-              {jobDescription}
-            </pre>
-          </div>
+          <JobDescriptionFooter
+            createdAt={meta.createdAt}
+            model={meta.model}
+            editedAt={editedAt}
+            jobDescription={jobDescription}
+          />
         </>
       )}
+    </div>
+  );
+}
+
+function TabButton({
+  active,
+  onClick,
+  children,
+}: {
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={
+        "rounded border px-3 py-1 text-xs font-semibold transition-colors " +
+        (active
+          ? "border-term-accent bg-term-accent/10 text-term-accent"
+          : "border-term-border text-term-dim hover:text-term-fg")
+      }
+    >
+      {children}
+    </button>
+  );
+}
+
+function JobDescriptionFooter({
+  createdAt,
+  model,
+  editedAt,
+  jobDescription,
+}: {
+  createdAt: string;
+  model: string;
+  editedAt?: string;
+  jobDescription: string;
+}) {
+  return (
+    <div className="no-print mx-auto max-w-3xl border-t border-term-border px-6 py-6">
+      <p className="mb-4 text-xs text-gray-500">
+        Generated {new Date(createdAt).toLocaleString()}
+        {model ? ` by ${model}` : ""}
+        {editedAt ? ` · edited ${new Date(editedAt).toLocaleString()}` : ""}
+      </p>
+      <h2 className="mb-2 text-xs font-bold uppercase tracking-wide text-term-dim">
+        Job description this was tailored to
+      </h2>
+      <pre className="whitespace-pre-wrap rounded border border-term-border bg-term-panel p-4 text-xs text-term-fg">
+        {jobDescription}
+      </pre>
     </div>
   );
 }

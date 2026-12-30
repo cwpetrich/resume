@@ -14,9 +14,11 @@ import { useEffect } from "react";
 export default function DownloadResume({
   pdfTitle,
   className = "",
+  label = "⤓ download résumé (.pdf)",
 }: {
   pdfTitle: string;
   className?: string;
+  label?: string;
 }) {
   useEffect(() => {
     let original = document.title;
@@ -44,7 +46,7 @@ export default function DownloadResume({
         className
       }
     >
-      ⤓ download résumé (.pdf)
+      {label}
     </button>
   );
 }

@@ -1,17 +1,20 @@
 import "server-only";
 import type { ResumeData, Job, SkillGroup } from "./data";
 import { buildPrompt, parsePlan, applyPlan } from "./tailorPlan";
+import { buildCoverLetterPrompt, parseCoverLetter } from "./coverLetterPlan";
 
 /**
  * Job-application tailoring: given a job posting, ask an LLM to pick and
  * reorder from the candidate's REAL résumé data so the most relevant recent
  * experience and skills surface first — without ever inventing facts.
+ * The same posting can also produce a cover letter, written from those facts.
  *
  * The prompt-building and plan-reconciliation logic (the part that actually
  * guarantees no fabrication) lives in ./tailorPlan, which has no secrets or
- * "server-only" guard and is covered by lib/tailorPlan.test.ts. This file is
- * just the network call + wiring, which needs the real API key and so can't
- * run in a plain test process.
+ * "server-only" guard and is covered by lib/tailorPlan.test.ts. Cover-letter
+ * prompt/parse lives in ./coverLetterPlan. This file is just the network call
+ * + wiring, which needs the real API key and so can't run in a plain test
+ * process.
  */
 
 const MODEL = process.env.TAILOR_MODEL || "claude-sonnet-5-5";
@@ -78,4 +81,20 @@ export async function generateTailoredResume(
   const plan = parsePlan(raw);
   const resolved = applyPlan(data, plan);
   return { ...resolved, model: MODEL };
+}
+
+export interface CoverLetterResult {
+  coverLetter: string;
+  model: string;
+}
+
+/** Write a cover letter for the same posting, from the candidate's real facts. */
+export async function generateCoverLetter(
+  data: ResumeData,
+  jobDescription: string,
+): Promise<CoverLetterResult> {
+  const prompt = buildCoverLetterPrompt(data, jobDescription);
+  const raw = await callClaude(prompt);
+  const plan = parseCoverLetter(raw);
+  return { coverLetter: plan.letter, model: MODEL };
 }
