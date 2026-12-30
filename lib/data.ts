@@ -175,6 +175,11 @@ export interface TailoredResumeRecord {
    * As generated, text is never rewritten; after a manual edit it's the admin's.
    */
   experience: Job[];
+  /**
+   * Cover letter written for the same posting. Empty when none has been
+   * generated yet (older records, or the admin opted out at generation time).
+   */
+  coverLetter: string;
   model: string;
   /** Set when the admin has hand-edited this variant after generation. */
   editedAt?: string;

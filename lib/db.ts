@@ -79,6 +79,7 @@ CREATE TABLE IF NOT EXISTS tailored_resumes (
   summary         TEXT NOT NULL,
   skills          TEXT NOT NULL, -- JSON SkillGroup[]
   experience      TEXT NOT NULL, -- JSON Job[]
+  cover_letter    TEXT NOT NULL DEFAULT '',
   model           TEXT NOT NULL
 );
 
@@ -133,6 +134,11 @@ function migrate(db: DB) {
     );
   if (!cols("tailored_resumes").has("edited_at")) {
     db.exec("ALTER TABLE tailored_resumes ADD COLUMN edited_at TEXT");
+  }
+  if (!cols("tailored_resumes").has("cover_letter")) {
+    db.exec(
+      "ALTER TABLE tailored_resumes ADD COLUMN cover_letter TEXT NOT NULL DEFAULT ''",
+    );
   }
 }
 

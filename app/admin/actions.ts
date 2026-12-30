@@ -14,10 +14,12 @@ import {
   getResumeData,
   saveTailoredResume,
   updateTailoredResume,
+  saveCoverLetter,
   deleteTailoredResume,
+  getTailoredResume,
   type TailoredResumeEdit,
 } from "@/lib/resume";
-import { generateTailoredResume } from "@/lib/tailor";
+import { generateTailoredResume, generateCoverLetter } from "@/lib/tailor";
 import type {
   Profile,
   SocialLink,
@@ -129,11 +131,15 @@ export interface GenerateTailoredResult {
   ok: boolean;
   id?: string;
   error?: string;
+  /** Set when the résumé saved but the cover letter could not be generated. */
+  coverLetterError?: string;
+  hasCoverLetter?: boolean;
 }
 
 export async function generateTailoredResumeAction(
   jobDescription: string,
   label: string,
+  includeCoverLetter = true,
 ): Promise<GenerateTailoredResult> {
   try {
     await guard();
@@ -141,23 +147,76 @@ export async function generateTailoredResumeAction(
       return { ok: false, error: "Paste the job description first." };
     }
     const data = getResumeData();
-    const result = await generateTailoredResume(data, jobDescription);
+    const [resumeSettled, letterSettled] = await Promise.allSettled([
+      generateTailoredResume(data, jobDescription),
+      includeCoverLetter
+        ? generateCoverLetter(data, jobDescription)
+        : Promise.resolve(null),
+    ]);
+    if (resumeSettled.status === "rejected") {
+      throw resumeSettled.reason;
+    }
+    const result = resumeSettled.value;
+    let coverLetter = "";
+    let coverLetterError: string | undefined;
+    if (includeCoverLetter) {
+      if (letterSettled.status === "fulfilled" && letterSettled.value) {
+        coverLetter = letterSettled.value.coverLetter;
+      } else if (letterSettled.status === "rejected") {
+        coverLetterError = (letterSettled.reason as Error).message;
+      }
+    }
     const id = randomUUID();
     saveTailoredResume({
       id,
       createdAt: new Date().toISOString(),
       label: label.trim() || "Untitled",
       jobDescription,
+      coverLetter,
       ...result,
     });
     revalidate();
-    return { ok: true, id };
+    return {
+      ok: true,
+      id,
+      hasCoverLetter: Boolean(coverLetter),
+      coverLetterError,
+    };
   } catch (e) {
     return { ok: false, error: (e as Error).message };
   }
 }
 
-/** Save a hand edit (label, summary, skills, experience) of a tailored variant. */
+export interface GenerateCoverLetterResult {
+  ok: boolean;
+  coverLetter?: string;
+  error?: string;
+}
+
+/** Generate (or regenerate) a cover letter for an already-saved tailored résumé. */
+export async function generateCoverLetterAction(
+  id: string,
+): Promise<GenerateCoverLetterResult> {
+  try {
+    await guard();
+    const record = getTailoredResume(id);
+    if (!record) {
+      return { ok: false, error: "That tailored résumé no longer exists." };
+    }
+    const data = getResumeData();
+    const result = await generateCoverLetter(data, record.jobDescription);
+    if (!saveCoverLetter(id, result.coverLetter)) {
+      return { ok: false, error: "That tailored résumé no longer exists." };
+    }
+    revalidate();
+    revalidatePath(`/admin/tailored/${id}`);
+    return { ok: true, coverLetter: result.coverLetter };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message };
+  }
+}
+
+/** Save a hand edit (label, summary, skills, experience, cover letter) of a tailored variant. */
 export async function updateTailoredResumeAction(
   id: string,
   edit: TailoredResumeEdit,
@@ -180,6 +239,7 @@ export async function updateTailoredResumeAction(
           .filter((h) => h.text),
         stack: jb.stack.map((s) => s.trim()).filter(Boolean),
       })),
+      coverLetter: edit.coverLetter.trim(),
     };
     if (!updateTailoredResume(id, clean)) {
       return { ok: false, error: "That tailored résumé no longer exists." };

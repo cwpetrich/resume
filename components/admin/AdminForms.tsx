@@ -410,6 +410,7 @@ export function EducationForm({ initial }: { initial: SchoolEntry[] }) {
 export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
   const [label, setLabel] = useState("");
   const [jobDescription, setJobDescription] = useState("");
+  const [includeCoverLetter, setIncludeCoverLetter] = useState(true);
   const [saved, setSaved] = useState<TailoredResumeSummary[]>(initial);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -417,7 +418,11 @@ export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
   const generate = () => {
     setError(null);
     start(async () => {
-      const res = await generateTailoredResumeAction(jobDescription, label);
+      const res = await generateTailoredResumeAction(
+        jobDescription,
+        label,
+        includeCoverLetter,
+      );
       if (!res.ok || !res.id) {
         setError(res.error || "generation failed");
         return;
@@ -428,11 +433,17 @@ export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
           createdAt: new Date().toISOString(),
           label: label.trim() || "Untitled",
           model: "",
+          hasCoverLetter: Boolean(res.hasCoverLetter),
         },
         ...saved,
       ]);
       setJobDescription("");
       setLabel("");
+      if (res.coverLetterError) {
+        setError(
+          `Résumé saved, but the cover letter failed: ${res.coverLetterError}`,
+        );
+      }
     });
   };
 
@@ -453,7 +464,8 @@ export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
         <p className="text-xs text-term-dim">
           Paste a job posting. An LLM reorders your real skills and experience
           and selects which highlights to foreground for this posting — it
-          never invents facts. Each result is saved below.
+          never invents facts. You can also generate a matching cover letter
+          from the same posting. Each result is saved below.
         </p>
       </div>
       <div className="space-y-4">
@@ -468,6 +480,15 @@ export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
           onChange={setJobDescription}
           rows={8}
         />
+        <label className="flex items-center gap-2 text-xs text-term-dim">
+          <input
+            type="checkbox"
+            checked={includeCoverLetter}
+            onChange={(e) => setIncludeCoverLetter(e.target.checked)}
+            className="accent-term-accent"
+          />
+          also write a cover letter for this posting
+        </label>
         {error && <p className="text-xs text-red-400">{error}</p>}
         <button
           type="button"
@@ -475,7 +496,11 @@ export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
           disabled={pending || !jobDescription.trim()}
           className="rounded border border-term-accent bg-term-accent/10 px-4 py-1.5 text-sm font-semibold text-term-accent transition-colors hover:bg-term-accent/20 disabled:opacity-50"
         >
-          {pending ? "working…" : "generate tailored résumé"}
+          {pending
+            ? "working…"
+            : includeCoverLetter
+              ? "generate tailored résumé + cover letter"
+              : "generate tailored résumé"}
         </button>
       </div>
 
@@ -499,6 +524,7 @@ export function TailorPanel({ initial }: { initial: TailoredResumeSummary[] }) {
                 <p className="text-xs text-term-dim">
                   {new Date(t.createdAt).toLocaleString()}
                   {t.model ? ` · ${t.model}` : ""}
+                  {t.hasCoverLetter ? " · cover letter" : ""}
                   {t.editedAt ? " · edited" : ""}
                 </p>
               </div>

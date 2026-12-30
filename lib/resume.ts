@@ -216,24 +216,25 @@ export function saveEducation(entries: SchoolEntry[]) {
 export function saveTailoredResume(r: TailoredResumeRecord) {
   getDb()
     .prepare(
-      `INSERT INTO tailored_resumes (id, created_at, label, job_description, summary, skills, experience, model)
-       VALUES (@id, @createdAt, @label, @jobDescription, @summary, @skills, @experience, @model)`,
+      `INSERT INTO tailored_resumes (id, created_at, label, job_description, summary, skills, experience, cover_letter, model)
+       VALUES (@id, @createdAt, @label, @jobDescription, @summary, @skills, @experience, @coverLetter, @model)`,
     )
     .run({
       ...r,
       skills: JSON.stringify(r.skills),
       experience: JSON.stringify(r.experience),
+      coverLetter: r.coverLetter ?? "",
     });
 }
 
 export type TailoredResumeSummary = Pick<
   TailoredResumeRecord,
   "id" | "createdAt" | "label" | "model" | "editedAt"
->;
+> & { hasCoverLetter: boolean };
 
 export type TailoredResumeEdit = Pick<
   TailoredResumeRecord,
-  "label" | "summary" | "skills" | "experience"
+  "label" | "summary" | "skills" | "experience" | "coverLetter"
 >;
 
 /** Save a hand edit of a tailored variant. Returns false if it no longer exists. */
@@ -242,7 +243,8 @@ export function updateTailoredResume(id: string, e: TailoredResumeEdit): boolean
     .prepare(
       `UPDATE tailored_resumes
          SET label = @label, summary = @summary, skills = @skills,
-             experience = @experience, edited_at = @editedAt
+             experience = @experience, cover_letter = @coverLetter,
+             edited_at = @editedAt
        WHERE id = @id`,
     )
     .run({
@@ -251,15 +253,24 @@ export function updateTailoredResume(id: string, e: TailoredResumeEdit): boolean
       summary: e.summary,
       skills: JSON.stringify(e.skills),
       experience: JSON.stringify(e.experience),
+      coverLetter: e.coverLetter,
       editedAt: new Date().toISOString(),
     });
+  return res.changes > 0;
+}
+
+/** Save a generated (or regenerated) cover letter without marking the record edited. */
+export function saveCoverLetter(id: string, coverLetter: string): boolean {
+  const res = getDb()
+    .prepare("UPDATE tailored_resumes SET cover_letter = ? WHERE id = ?")
+    .run(coverLetter, id);
   return res.changes > 0;
 }
 
 export function listTailoredResumes(): TailoredResumeSummary[] {
   const rows = getDb()
     .prepare(
-      "SELECT id, created_at, label, model, edited_at FROM tailored_resumes ORDER BY created_at DESC",
+      "SELECT id, created_at, label, model, edited_at, cover_letter FROM tailored_resumes ORDER BY created_at DESC",
     )
     .all() as Record<string, string>[];
   return rows.map((r) => ({
@@ -268,6 +279,7 @@ export function listTailoredResumes(): TailoredResumeSummary[] {
     label: r.label,
     model: r.model,
     editedAt: r.edited_at ?? undefined,
+    hasCoverLetter: Boolean(r.cover_letter?.trim()),
   }));
 }
 
@@ -288,6 +300,7 @@ export function getTailoredResume(id: string): TailoredResumeRecord | null {
     summary: r.summary,
     skills: j<SkillGroup[]>(r.skills),
     experience,
+    coverLetter: r.cover_letter ?? "",
     model: r.model,
     editedAt: r.edited_at ?? undefined,
   };
